@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /**
- * End-to-end editor ACP v1 stdio lifecycle smoke test:
- * Simulates an editor (Zed / Neovim / OpenCode) talking to `examples/echo_agent.blood`
- * over live OS stdio pipes:
- *   1. initialize (string ID, protocolVersion: 1, clientCapabilities.fs & terminal)
- *   2. session/new (cwd, mcpServers)
- *   3. session/prompt (text ContentBlock -> streaming session/update + end_turn)
- *   4. session/prompt (resource_link ContentBlock -> streaming session/update + end_turn)
- *   5. session/cancel notification (must emit zero frames)
- *   6. Clean stdin EOF -> exit code 0
+ * End-to-end editor ACP v1 stdio lifecycle + config smoke test:
+ * 1. Validates the committed Zed (`zed.settings.json`) and Neovim (`neovim.lua`) configs.
+ * 2. Simulates an ACP v1 editor client talking to `examples/echo_agent.blood` over live OS stdio pipes:
+ *    - initialize (string ID, protocolVersion: 1, clientCapabilities.fs & terminal)
+ *    - session/new (cwd, mcpServers)
+ *    - session/prompt (text ContentBlock -> streaming session/update + end_turn)
+ *    - session/prompt (resource_link ContentBlock -> streaming session/update + end_turn)
+ *    - session/cancel notification (must emit zero frames)
+ *    - Clean stdin EOF -> exit code 0
  */
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 
 const ext = process.platform === "win32" ? ".exe" : "";
@@ -22,6 +23,21 @@ for (let i = 2; i < process.argv.length; i++) {
     binPath = path.resolve(process.argv[++i]);
   }
 }
+
+// Validate committed editor config files
+const zedCfg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "zed.settings.json"), "utf8"));
+const zedOk = Boolean(
+  zedCfg?.agent_servers?.["blood-acp"] &&
+  typeof zedCfg.agent_servers["blood-acp"].command === "string" &&
+  Array.isArray(zedCfg.agent_servers["blood-acp"].args)
+);
+const nvimSrc = fs.readFileSync(path.join(import.meta.dirname, "neovim.lua"), "utf8");
+const nvimOk =
+  nvimSrc.includes('type = "acp"') &&
+  nvimSrc.includes("commands = {") &&
+  nvimSrc.includes("default = {") &&
+  nvimSrc.includes("parameters = {") &&
+  nvimSrc.includes("handlers = {");
 
 const child = spawn(binPath, [], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });
 child.stdin.on("error", () => {});
@@ -107,6 +123,8 @@ const p2 = byId("zed-res-4");
 const updates = replies.filter((r) => r.method === "session/update");
 
 const checks = [
+  ["zed_config_schema", zedOk],
+  ["neovim_codecompanion_adapter", nvimOk],
   ["init_protocol", init?.result?.protocolVersion === 1 && init?.result?.agentCapabilities?.loadSession === false],
   ["session_new", sess?.result?.sessionId === "sess_blood_01"],
   ["prompt_text_turn", p1?.result?.stopReason === "end_turn"],
@@ -124,4 +142,4 @@ if (failed.length > 0) {
   process.exit(1);
 }
 
-console.log(`[PASS] editor stdio lifecycle: ${checks.length}/${checks.length} checks (${replies.length} frames, ${binPath})`);
+console.log(`[PASS] editor stdio lifecycle + configs: ${checks.length}/${checks.length} checks (${replies.length} frames, ${binPath})`);

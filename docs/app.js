@@ -423,7 +423,7 @@ document.querySelectorAll(".seg-btn").forEach((btn) => {
     layerNoteEl.innerHTML =
       activeLayer === "wasm"
         ? "Every click invokes <code>acp_dispatch_sandbox(inPtr, inLen, capsMask, outPtr, outCap)</code> inside <code>blood_acp.wasm</code> directly in your browser. Toggle host capability layers below to watch Blood deny or grant <code>fs/*</code> and <code>terminal/*</code> reverse callbacks at runtime."
-        : "Browser mode executes the exact same Blood router inside <code>blood_acp.wasm</code>. Locally in Zed, Neovim, or OpenCode, <code>StdioTransport</code> handles NDJSON lines over OS pipes.";
+        : "Browser mode executes the exact same Blood router inside <code>blood_acp.wasm</code>. Locally in Zed or Neovim (<code>codecompanion.nvim</code>), <code>StdioTransport</code> handles NDJSON lines over OS pipes.";
   });
 });
 

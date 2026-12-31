@@ -1,6 +1,6 @@
-# Editor Stdio Integration Examples (`blood-acp v0.4.0`)
+# Editor & Client Integration (`blood-acp` over ACP v1 stdio)
 
-Drop-in ACP v1 stdio configurations for connecting `blood-acp`'s compiled native agent binary (`examples/echo_agent.blood`) to editors and terminal clients.
+`examples/echo_agent.blood` compiles to a standalone native binary (`~208.5 KiB` on Windows x64, `~213 KiB` on macOS arm64) that speaks standard ACP v1 NDJSON over `stdin`/`stdout`.
 
 ## 1. Build the Native Binary
 
@@ -8,18 +8,20 @@ Drop-in ACP v1 stdio configurations for connecting `blood-acp`'s compiled native
 blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood
 ```
 
-Verify the full editor stdio handshake locally before wiring your editor:
+## 2. Verify Live Editor Stdio Lifecycle + Config Files
+
+Run the included end-to-end smoke script (validates both editor config files and executes `initialize` -> `session/new` -> `session/prompt` (`text` + `resource_link`) -> `session/cancel` -> clean EOF over live OS pipes):
 
 ```sh
 node examples/editors/verify_editor_stdio.mjs --bin ./echo_agent
 ```
 
-## 2. Editor Configurations
+## 3. Ready-to-Use Editor Configs
 
-| Editor / Client | Example File | Notes |
+| Editor / Client | Config File | Notes |
 |---|---|---|
-| **Zed** | [`zed.settings.json`](zed.settings.json) | Paste into Zed `settings.json` (`zed: open settings file`) under `agent_servers`; replace `/absolute/path/to/blood-acp/echo_agent` with your built binary path. |
-| **Neovim** | [`neovim.lua`](neovim.lua) | Generic ACP v1 stdio adapter descriptor (`transport = "stdio"`, `protocol_version = 1`) for Neovim ACP plugins. |
-| **OpenCode** | [`opencode.json`](opencode.json) | Custom ACP v1 stdio agent entry pointing directly at the compiled native binary. |
+| **Zed** | [`zed.settings.json`](zed.settings.json) | Drop under `agent_servers` in Zed `settings.json`; replace `/path/to/echo_agent` with your binary path |
+| **Neovim (`codecompanion.nvim`)** | [`neovim.lua`](neovim.lua) | Custom `type = "acp"` adapter using `adapters.acp.blood_acp`, `commands.default`, `parameters`, and `handlers.setup` |
 
-> **Scope note:** `examples/echo_agent.blood` is a stateless reference echo agent (`agentCapabilities.loadSession: false`, `authMethods: []`) designed for protocol testing, editor wiring verification, and benchmarking. Replace the echo handler with your LLM/tool runtime while keeping `blood-acp`'s compile-time `FsReadCap`, `FsWriteCap`, and `TerminalCap` effect boundaries.
+> [!NOTE]
+> The bundled `echo_agent` advertises `loadSession: false` and `authMethods: []` and echoes incoming `text` and `resource_link` prompt blocks as streaming `session/update` (`agent_message_chunk`) notifications before returning `stopReason: "end_turn"`. Swap in your own Blood handler using `service Transport` and compile-time `FsReadCap` / `FsWriteCap` / `TerminalCap` capability layers to build a production agent.

@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>blood-acp — Agent Client Protocol SDK &amp; Live Blood WASM Playground</title>
-  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 framing, compile-time algebraic-effect capability sandboxing (FsReadCap, FsWriteCap, TerminalCap), Zed/Neovim/OpenCode stdio configs, and a zero-import WebAssembly playground." />
+  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 framing, compile-time algebraic-effect capability sandboxing (FsReadCap, FsWriteCap, TerminalCap), Zed and Neovim stdio configs, and a zero-import WebAssembly playground." />
   <meta property="og:title" content="blood-acp v0.4.0 — Pure Blood ACP v1 SDK &amp; Effect-Sandboxed WASM Playground" />
-  <meta property="og:description" content="Pure-Blood ACP v1 SDK: compile-time FsReadCap/FsWriteCap/TerminalCap effect sandboxing, Zed/Neovim/OpenCode configs, 0-import WASM, and 18/18 Blood + 69/69 conformance + 8/8 editor stdio tests." />
+  <meta property="og:description" content="Pure-Blood ACP v1 SDK: compile-time FsReadCap/FsWriteCap/TerminalCap effect sandboxing, Zed &amp; Neovim configs, 0-import WASM, and 18/18 Blood + 69/69 conformance + 10/10 editor stdio tests." />
   <meta property="og:image" content="https://blood-acp.pages.dev/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -37,13 +37,13 @@
     <section class="intro">
       <h1>Agent Client Protocol v1 in Blood</h1>
       <p class="lead">
-        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">v0.2.3 bench: 82.3 ns/iter</span>, <span class="stamp">40.8 KiB br WASM</span>, <span class="stamp">0 host imports</span>) with transport I/O and host permissions enforced by Blood algebraic effects (<code>Transport</code>, <code>FsReadCap</code>, <code>FsWriteCap</code>, <code>TerminalCap</code>).
+        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">v0.2.3 bench: 82.3 ns/iter</span>, <span class="stamp">41.4 KiB br WASM</span>, <span class="stamp">0 host imports</span>) with transport I/O and host permissions enforced by Blood algebraic effects (<code>Transport</code>, <code>FsReadCap</code>, <code>FsWriteCap</code>, <code>TerminalCap</code>).
       </p>
       <div class="meta-row">
         <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
-        <span class="meta-item">Binary: <strong>115.9 KiB raw · 48.2 KiB gzip · 40.8 KiB br</strong></span>
+        <span class="meta-item">Binary: <strong>119.5 KiB raw · 48.8 KiB gzip · 41.4 KiB br</strong></span>
         <span class="meta-item">Effects: <strong>Transport · FsReadCap · FsWriteCap · TerminalCap</strong></span>
-        <span class="meta-item">Tests: <strong>18/18 Blood + 69/69 conformance + 8/8 editor stdio</strong></span>
+        <span class="meta-item">Tests: <strong>18/18 Blood + 69/69 conformance + 10/10 editor stdio</strong></span>
       </div>
       <div class="quickstart-bar">
         <code id="cli-snippet" class="quickstart-code">blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood</code>
@@ -67,7 +67,7 @@
         Every click invokes <code>acp_dispatch_sandbox(inPtr, inLen, capsMask, outPtr, outCap)</code> inside <code>blood_acp.wasm</code> directly in your browser. Toggle host capability layers below to watch Blood deny or grant <code>fs/*</code> and <code>terminal/*</code> reverse callbacks at runtime.
       </p>
 
-      <div class="sandbox-bar" role="group" aria-label="Compile-time effect capability sandbox">
+      <div class="sandbox-bar" role="group" aria-label="Effect capability sandbox">
         <span class="sandbox-label">Effect sandbox (<code>capsMask = <span id="caps-mask-label">1</span></code>):</span>
         <div class="sandbox-toggles">
           <button type="button" class="cap-toggle active" data-cap="1" aria-pressed="true">FsReadCap: ON</button>
@@ -158,7 +158,7 @@
           <span class="bench-lbl">Windows blood bench (1,714 MB/s · 88.1 ns macOS)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">40.8 <em>KiB</em></span>
+          <span class="bench-val">41.4 <em>KiB</em></span>
           <span class="bench-lbl">v0.4.0 Brotli WASM (0 imports · 2 exports · --opt z)</span>
         </div>
         <div class="bench-stat">
@@ -175,27 +175,27 @@
         <div class="bench-row" data-bench="session_cancel">
           <span class="bench-method">session/cancel</span>
           <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
-          <span class="bench-num"><strong>1,467,287</strong>/s · 0.5 µs p50</span>
+          <span class="bench-num"><strong>1,528,234</strong>/s · 0.5 µs p50</span>
         </div>
         <div class="bench-row" data-bench="malformed">
           <span class="bench-method">malformed (-32700)</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 84%"></div></div>
-          <span class="bench-num"><strong>1,237,088</strong>/s · 0.6 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 82%"></div></div>
+          <span class="bench-num"><strong>1,252,662</strong>/s · 0.7 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_new">
           <span class="bench-method">session/new</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 74%"></div></div>
-          <span class="bench-num"><strong>1,085,175</strong>/s · 0.7 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 71%"></div></div>
+          <span class="bench-num"><strong>1,084,093</strong>/s · 0.7 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_prompt">
           <span class="bench-method">session/prompt</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 64%"></div></div>
-          <span class="bench-num"><strong>945,037</strong>/s · 0.8 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 65%"></div></div>
+          <span class="bench-num"><strong>991,414</strong>/s · 0.8 µs p50</span>
         </div>
         <div class="bench-row" data-bench="initialize">
           <span class="bench-method">initialize</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 42%"></div></div>
-          <span class="bench-num"><strong>610,393</strong>/s · 1.2 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 40%"></div></div>
+          <span class="bench-num"><strong>607,028</strong>/s · 1.2 µs p50</span>
         </div>
       </div>
 

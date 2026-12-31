@@ -6,7 +6,7 @@
   <img src="docs/assets/logo-dark.svg" alt="blood-acp" width="380" />
 </picture>
 
-A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — fused single-pass RFC 8259 framing, compile-time algebraic-effect capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`), drop-in Zed/Neovim/OpenCode stdio configs, and a `0`-import standalone WebAssembly build.
+A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — fused single-pass RFC 8259 framing, compile-time algebraic-effect capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`), drop-in Zed &amp; Neovim (`codecompanion.nvim`) stdio configs, and a `0`-import standalone WebAssembly build.
 
 [Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Effect Sandboxing](#why-blood-compile-time-effect-capability-sandboxing--transport-swapping) · [Editor Setup](examples/editors/README.md) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
 
@@ -22,7 +22,7 @@ A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — fu
 </div>
 
 > [!NOTE]
-> Pre-alpha (`v0.4.0`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`0` steady-state heap allocs/frame on standard ACP frames, `18/18` native Blood tests, `69/69` live stdio conformance, `8/8` editor stdio smoke) with `camelCase` JSON-RPC 2.0 NDJSON framing for ACP v1 and compile-time algebraic-effect host capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`).
+> Pre-alpha (`v0.4.0`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`0` steady-state heap allocs/frame on `dispatch_ndjson_bytes_with_state` / `acp_dispatch`, `18/18` native Blood tests, `69/69` live stdio conformance, `10/10` editor stdio + config smoke, `7/7` WASM sandbox checks) with `camelCase` JSON-RPC 2.0 NDJSON framing for ACP v1 and compile-time algebraic-effect host capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`).
 > The dispatcher, `dispatch_sandboxed_ndjson_bytes`, `decode_envelope`, `decode_load_session_request`, `decode_authenticate_request`, reverse-callback decoders (`fs/*`, `terminal/*`), and `encode_*_id` reply helpers accept both `u64` and string `RequestId` values (strict `u64 | str` profile). The other typed client/server helpers (`decode_initialize_request`, `decode_new_session_request`, `decode_prompt_request`, `decode_*_response`, and `encode_*_request` / `encode_*_result`) remain `u64`-only. The bundled echo agent advertises `loadSession: false` and `authMethods: []`.
 
 ---
@@ -35,7 +35,7 @@ A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — fu
   </a>
 </p>
 
-Live Playground (`40.8 KiB` Brotli WASM, `0` host imports, interactive `FsReadCap`/`FsWriteCap`/`TerminalCap` sandbox toggles): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
+Live Playground (`41.4 KiB` Brotli WASM, `0` host imports, interactive `FsReadCap`/`FsWriteCap`/`TerminalCap` sandbox toggles): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
 
 <details>
 <summary>Live browser playground recording &amp; Light/Dark screenshots</summary>
@@ -62,16 +62,23 @@ Blood tracks side effects in function signatures. `blood-acp` uses algebraic eff
 ```blood
 // Compile-time least-privilege: cannot touch FsWriteCap or TerminalCap
 fn inspect_manifest(path: str) -> str needs { FsReadCap } fails { AcpError } {
-    FsReadCap.read_text_file("sess_01", path, 0, 0)
+    FsReadCap.read_text_file(FsReadTextFileParams {
+        session_id: "sess_01",
+        path: path.clone(),
+        has_line: false,
+        line: 0,
+        has_limit: false,
+        limit: 0,
+    })?
 }
 
 // Host boundary: grant FsReadCap, fail-closed on FsWriteCap and TerminalCap
 provide { SandboxMockFsReadCap, DeniedFsWriteCap, DeniedTerminalCap } {
-    let reply = handle_reverse_callback_line(frame)?
+    let reply = handle_reverse_callback_line(frame)
 }
 ```
 
-2. **Swappable `service Transport` without a mocking framework:** The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`. The native echo agent (`run_stdio_echo_agent` on Windows; `run_posix_stdio_echo_agent` via raw POSIX fd `0`/`1` on Linux/macOS) and the `40.8 KiB` Brotli WASM module share the same parser and dispatcher directly:
+2. **Swappable `service Transport` without a mocking framework:** The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`. The native echo agent (`run_stdio_echo_agent` on Windows; `run_posix_stdio_echo_agent` via raw POSIX fd `0`/`1` on Linux/macOS) and the `41.4 KiB` Brotli WASM module share the same parser and dispatcher directly:
 
 ```blood
 // Production: stateful AcpClient preserves unread trailing bytes across turns
@@ -136,7 +143,7 @@ Pipe official ACP v1 NDJSON frames incrementally into `examples/echo_agent.blood
 {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"sess-1","prompt":[{"type":"text","text":"hello from ACP"}]}}
 ```
 
-### 2. Drop-In Editor Integration (Zed, Neovim, OpenCode)
+### 2. Drop-In Editor Integration (Zed &amp; Neovim)
 
 Build the native stdio binary and point your ACP v1 editor directly at it (ready-to-use configs in [`examples/editors/`](examples/editors/README.md)):
 
@@ -148,8 +155,7 @@ node examples/editors/verify_editor_stdio.mjs --bin ./echo_agent
 | Editor / Client | Ready Config |
 |---|---|
 | **Zed** (`agent_servers`) | [`examples/editors/zed.settings.json`](examples/editors/zed.settings.json) |
-| **Neovim** (`codecompanion.nvim` ACP adapter) | [`examples/editors/neovim.lua`](examples/editors/neovim.lua) |
-| **OpenCode** (ACP stdio agent entry) | [`examples/editors/opencode.json`](examples/editors/opencode.json) |
+| **Neovim** (`codecompanion.nvim` `type = "acp"` adapter) | [`examples/editors/neovim.lua`](examples/editors/neovim.lua) |
 
 ### 3. Build Standalone WebAssembly (`acp_dispatch` + `acp_dispatch_sandbox`)
 
@@ -157,7 +163,7 @@ node examples/editors/verify_editor_stdio.mjs --bin ./echo_agent
 # Native standalone release binary (~208.5 KiB Win x64 in v0.4.0; ~213.0 KiB macOS arm64 in v0.2.3)
 blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood
 
-# Standalone WebAssembly binary (40.8 KiB Brotli / 115.9 KiB raw, 0 host imports, 2 exports; on macOS install `brew install lld`)
+# Standalone WebAssembly binary (41.4 KiB Brotli / 119.5 KiB raw, 0 host imports, 2 exports; on macOS install `brew install lld`)
 blood build --release --opt z --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 
@@ -207,7 +213,7 @@ blood_free(outPtr, 4096);
 
 ## Documentation &amp; Community
 
-- [Editor Integration Guide (Zed, Neovim, OpenCode)](examples/editors/README.md)
+- [Editor Integration Guide (Zed &amp; Neovim)](examples/editors/README.md)
 - [Benchmarks &amp; Reproduction Guide](bench/README.md)
 - [Architecture &amp; FFI Memory Layout](docs/ARCHITECTURE.md)
 - [Changelog](CHANGELOG.md)
