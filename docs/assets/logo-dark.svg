@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 86" width="380" height="86">
+  <g transform="translate(14, 8) scale(0.155)">
+    <path d="M 494.75 307.36 A 20 20 0 0 1 529.25 307.36 L 648.24 510 A 158 158 0 1 1 375.76 510 Z" transform="translate(-354, -297)" fill="#ed2344"/>
+  </g>
+  <text x="82" y="59" fill="#efede7" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="48" font-weight="800" letter-spacing="-1.5">blood</text>
+  <text x="218" y="59" fill="#ff4157" font-family="Consolas, ui-monospace, monospace" font-size="44" font-weight="700" letter-spacing="-1">-acp</text>
+</svg>

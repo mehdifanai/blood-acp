@@ -327,14 +327,7 @@ fn strip_bom_trim(line: str) -> str {
     }
 }
 
-/// Decode JSON-RPC envelope (id optional for notifications, method string required).
-pub fn decode_envelope(line: str) -> DecodedEnvelope fails { AcpError } {
-    let trimmed = strip_bom_trim(line)
-    if trimmed.is_empty() {
-        fail .InvalidFrame { detail: "empty JSON-RPC line" }
-    }
-    let buf = std.bytes.of_str(trimmed)
-    let root = std.json.Cursor.new(buf.view_of())
+fn parse_envelope_from_cursor(root: std.json.Cursor) -> DecodedEnvelope fails { AcpError } {
     check_jsonrpc_2(root)?
     let method = try { root.field("method")?.as_str()? } catch {
         e => fail .BadJson { detail: "missing or invalid method: $e" }
@@ -348,18 +341,18 @@ pub fn decode_envelope(line: str) -> DecodedEnvelope fails { AcpError } {
     }
 }
 
-/// Decode official ACP v1 `initialize` request params (camelCase).
-pub fn decode_initialize_request(line: str) -> (u64, InitializeParams) fails { AcpError } {
-    let env = decode_envelope(line)?
-    if !env.has_id {
-        fail .InvalidFrame { detail: "initialize requires numeric id" }
+/// Decode JSON-RPC envelope (id optional for notifications, method string required).
+pub fn decode_envelope(line: str) -> DecodedEnvelope fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
     }
-    if env.method != "initialize" {
-        fail .MethodMismatch { expected: "initialize", got: env.method }
-    }
-    let buf = std.bytes.of_str(strip_bom_trim(line))
+    let buf = std.bytes.of_str(trimmed)
     let root = std.json.Cursor.new(buf.view_of())
-    check_jsonrpc_2(root)?
+    parse_envelope_from_cursor(root)
+}
+
+fn parse_initialize_params(root: std.json.Cursor) -> InitializeParams fails { AcpError } {
     let p = try { root.field("params")? } catch { e => fail .BadJson { detail: "$e" } }
     let protocol_version = try { p.field("protocolVersion")?.as_u64()? } catch {
         e => fail .BadJson { detail: "protocolVersion: $e" }
@@ -408,31 +401,36 @@ pub fn decode_initialize_request(line: str) -> (u64, InitializeParams) fails { A
         }
         .None => {}
     }
-    (
-        env.id,
-        InitializeParams {
-            protocol_version,
-            client_capabilities: ClientCapabilities {
-                fs: FsCapabilities { read_text_file: read_tf, write_text_file: write_tf },
-                terminal,
-            },
-            client_info: PeerInfo { name, version },
+    InitializeParams {
+        protocol_version,
+        client_capabilities: ClientCapabilities {
+            fs: FsCapabilities { read_text_file: read_tf, write_text_file: write_tf },
+            terminal,
         },
-    )
+        client_info: PeerInfo { name, version },
+    }
 }
 
-/// Decode official ACP v1 `session/new` request params.
-pub fn decode_new_session_request(line: str) -> (u64, NewSessionParams) fails { AcpError } {
-    let env = decode_envelope(line)?
-    if !env.has_id {
-        fail .InvalidFrame { detail: "session/new requires numeric id" }
+/// Decode official ACP v1 `initialize` request params (camelCase).
+pub fn decode_initialize_request(line: str) -> (u64, InitializeParams) fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
     }
-    if env.method != "session/new" {
-        fail .MethodMismatch { expected: "session/new", got: env.method }
-    }
-    let buf = std.bytes.of_str(strip_bom_trim(line))
+    let buf = std.bytes.of_str(trimmed)
     let root = std.json.Cursor.new(buf.view_of())
-    check_jsonrpc_2(root)?
+    let env = parse_envelope_from_cursor(root)?
+    if !env.has_id {
+        fail .InvalidFrame { detail: "initialize requires numeric id" }
+    }
+    if env.method != "initialize" {
+        fail .MethodMismatch { expected: "initialize", got: env.method }
+    }
+    let params = parse_initialize_params(root)?
+    (env.id, params)
+}
+
+fn parse_new_session_params(root: std.json.Cursor) -> NewSessionParams fails { AcpError } {
     let p = try { root.field("params")? } catch { e => fail .BadJson { detail: "$e" } }
     let cwd = try { p.field("cwd")?.as_str()? } catch {
         e => fail .BadJson { detail: "cwd: $e" }
@@ -456,21 +454,29 @@ pub fn decode_new_session_request(line: str) -> (u64, NewSessionParams) fails { 
         }
         .None => {}
     }
-    (env.id, NewSessionParams { cwd, mcp_server_count: mcp_count })
+    NewSessionParams { cwd, mcp_server_count: mcp_count }
 }
 
-/// Decode official ACP v1 `session/prompt` request params with ContentBlock[] list.
-pub fn decode_prompt_request(line: str) -> (u64, PromptParams) fails { AcpError } {
-    let env = decode_envelope(line)?
-    if !env.has_id {
-        fail .InvalidFrame { detail: "session/prompt requires numeric id" }
+/// Decode official ACP v1 `session/new` request params.
+pub fn decode_new_session_request(line: str) -> (u64, NewSessionParams) fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
     }
-    if env.method != "session/prompt" {
-        fail .MethodMismatch { expected: "session/prompt", got: env.method }
-    }
-    let buf = std.bytes.of_str(strip_bom_trim(line))
+    let buf = std.bytes.of_str(trimmed)
     let root = std.json.Cursor.new(buf.view_of())
-    check_jsonrpc_2(root)?
+    let env = parse_envelope_from_cursor(root)?
+    if !env.has_id {
+        fail .InvalidFrame { detail: "session/new requires numeric id" }
+    }
+    if env.method != "session/new" {
+        fail .MethodMismatch { expected: "session/new", got: env.method }
+    }
+    let params = parse_new_session_params(root)?
+    (env.id, params)
+}
+
+fn parse_prompt_params(root: std.json.Cursor) -> PromptParams fails { AcpError } {
     let p = try { root.field("params")? } catch { e => fail .BadJson { detail: "$e" } }
     let session_id = try { p.field("sessionId")?.as_str()? } catch {
         e => fail .BadJson { detail: "sessionId: $e" }
@@ -501,18 +507,40 @@ pub fn decode_prompt_request(line: str) -> (u64, PromptParams) fails { AcpError 
     if blocks.is_empty() {
         fail .InvalidFrame { detail: "prompt must include at least one text content block" }
     }
-    (env.id, PromptParams { session_id, prompt: blocks })
+    PromptParams { session_id, prompt: blocks }
+}
+
+/// Decode official ACP v1 `session/prompt` request params with ContentBlock[] list.
+pub fn decode_prompt_request(line: str) -> (u64, PromptParams) fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let buf = std.bytes.of_str(trimmed)
+    let root = std.json.Cursor.new(buf.view_of())
+    let env = parse_envelope_from_cursor(root)?
+    if !env.has_id {
+        fail .InvalidFrame { detail: "session/prompt requires numeric id" }
+    }
+    if env.method != "session/prompt" {
+        fail .MethodMismatch { expected: "session/prompt", got: env.method }
+    }
+    let params = parse_prompt_params(root)?
+    (env.id, params)
 }
 
 /// Decode `session/cancel` notification params.
 pub fn decode_cancel_notification(line: str) -> CancelParams fails { AcpError } {
-    let env = decode_envelope(line)?
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let buf = std.bytes.of_str(trimmed)
+    let root = std.json.Cursor.new(buf.view_of())
+    let env = parse_envelope_from_cursor(root)?
     if env.method != "session/cancel" {
         fail .MethodMismatch { expected: "session/cancel", got: env.method }
     }
-    let buf = std.bytes.of_str(strip_bom_trim(line))
-    let root = std.json.Cursor.new(buf.view_of())
-    check_jsonrpc_2(root)?
     let p = try { root.field("params")? } catch { e => fail .BadJson { detail: "$e" } }
     let session_id = try { p.field("sessionId")?.as_str()? } catch {
         e => fail .BadJson { detail: "sessionId: $e" }
@@ -650,10 +678,16 @@ pub layer StdioTransport: Transport needs { std.sys.Stdio } {
     }
 }
 
-/// Pure ACP v1 echo agent router: emits official camelCase NDJSON responses
-/// and `session/update` streaming chunks for any single incoming line.
+/// Pure ACP v1 echo agent router: single-pass JSON-RPC 2.0 parse emitting
+/// official camelCase NDJSON responses and `session/update` streaming chunks.
 pub fn handle_agent_line(line: str, agent_name: str, agent_version: str) -> Vec<str> {
-    let env = try { decode_envelope(line)? } catch {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        return [encode_error(0, false, .InvalidRequest, "empty JSON-RPC line")]
+    }
+    let buf = std.bytes.of_str(trimmed)
+    let root = std.json.Cursor.new(buf.view_of())
+    let env = try { parse_envelope_from_cursor(root)? } catch {
         AcpError.BadJson { detail } => {
             return [encode_error(0, false, .ParseError, detail)]
         }
@@ -668,12 +702,12 @@ pub fn handle_agent_line(line: str, agent_name: str, agent_version: str) -> Vec<
         if !env.has_id {
             return []
         }
-        let (id, _params) = try { decode_initialize_request(line)? } catch {
+        let _params = try { parse_initialize_params(root)? } catch {
             e => return [encode_error(env.id, true, .InvalidParams, "$e")]
         }
         return [
             encode_initialize_result(
-                id,
+                env.id,
                 InitializeResult {
                     protocol_version: PROTOCOL_VERSION,
                     agent_capabilities: AgentCapabilities {
@@ -695,16 +729,16 @@ pub fn handle_agent_line(line: str, agent_name: str, agent_version: str) -> Vec<
         if !env.has_id {
             return []
         }
-        let (id, _params) = try { decode_new_session_request(line)? } catch {
+        let _params = try { parse_new_session_params(root)? } catch {
             e => return [encode_error(env.id, true, .InvalidParams, "$e")]
         }
-        return [encode_new_session_result(id, "sess_blood_01")]
+        return [encode_new_session_result(env.id, "sess_blood_01")]
     }
     if env.method == "session/prompt" {
         if !env.has_id {
             return []
         }
-        let (id, params) = try { decode_prompt_request(line)? } catch {
+        let params = try { parse_prompt_params(root)? } catch {
             e => return [encode_error(env.id, true, .InvalidParams, "$e")]
         }
         let first_text = params.prompt[0].text.clone()
@@ -717,7 +751,7 @@ pub fn handle_agent_line(line: str, agent_name: str, agent_version: str) -> Vec<
                     text: reply,
                 },
             ),
-            encode_prompt_result(id, "end_turn"),
+            encode_prompt_result(env.id, "end_turn"),
         ]
     }
     if env.method == "session/cancel" {
@@ -825,14 +859,19 @@ fn emit_line_replies(line_bytes: [u8]) -> u64 needs { std.sys.Stdio } fails { Ac
         return 0
     }
     let replies = handle_agent_line(trimmed, "blood-acp-echo", "0.2.0")
-    let j: u64 = 0
-    while j < replies.len() {
+    if replies.len() == 1 {
         try {
-            std.sys.Stdio.write_out(std.bytes.of_str(replies[j].clone()).view_of())?
+            std.sys.Stdio.write_out(std.bytes.of_str(replies[0].clone()).view_of())?
         } catch {
             e => fail .InvalidFrame { detail: "stdout error: $e" }
         }
-        j += 1
+    } else if replies.len() > 1 {
+        let joined = std.text.join(replies, "")
+        try {
+            std.sys.Stdio.write_out(std.bytes.of_str(joined).view_of())?
+        } catch {
+            e => fail .InvalidFrame { detail: "stdout error: $e" }
+        }
     }
     1
 }
