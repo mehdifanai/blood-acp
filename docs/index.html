@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>blood-acp — Agent Client Protocol SDK &amp; Live Blood WASM Playground</title>
-  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 NDJSON framing, algebraic-effect Transport boundaries, and a 22.9 KiB Brotli Blood-compiled WebAssembly playground." />
+  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 NDJSON framing, algebraic-effect Transport boundaries, and a 23.1 KiB Brotli Blood-compiled WebAssembly playground." />
   <meta property="og:title" content="blood-acp v0.2.2 — Pure Blood ACP v1 SDK &amp; WASM Playground" />
-  <meta property="og:description" content="22.9 KiB Brotli, 0 host imports, 57/57 RFC 8259 conformance, 1.24 ms macOS arm64 cold start, 4.62M frames/s pipe throughput." />
+  <meta property="og:description" content="23.1 KiB Brotli, 0 host imports, 57/57 RFC 8259 conformance, 1.24 ms macOS arm64 cold start, 4.62M frames/s pipe throughput." />
   <meta property="og:image" content="https://blood-acp.pages.dev/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -37,12 +37,12 @@
     <section class="intro">
       <h1>Agent Client Protocol v1 in Blood</h1>
       <p class="lead">
-        Pure-Blood JSON-RPC 2.0 NDJSON framing (<span class="stamp">22.9 KiB br</span>, <span class="stamp">1.24 ms macOS · 6.29 ms Win</span>, <span class="stamp">0 host imports</span>) decoupled behind an explicit algebraic-effect <code>service Transport</code> boundary.
+        Pure-Blood JSON-RPC 2.0 NDJSON framing (<span class="stamp">23.1 KiB br</span>, <span class="stamp">1.24 ms macOS · 6.29 ms Win</span>, <span class="stamp">0 host imports</span>) decoupled behind an explicit algebraic-effect <code>service Transport</code> boundary.
       </p>
       <div class="meta-row">
         <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
-        <span class="meta-item">Binary: <strong>81.3 KiB raw · 28.1 KiB gzip · 22.9 KiB br</strong></span>
-        <span class="meta-item">Native: <strong>204.0 KiB Win / 229.1 KiB macOS arm64</strong></span>
+        <span class="meta-item">Binary: <strong>80.6 KiB raw · 28.5 KiB gzip · 23.1 KiB br</strong></span>
+        <span class="meta-item">Native: <strong>205.0 KiB Win / 229.1 KiB macOS arm64</strong></span>
         <span class="meta-item">Tests: <strong>16/16 Blood + 57/57 RFC 8259 conformance</strong></span>
       </div>
     </section>
@@ -131,8 +131,8 @@
 
       <div class="bench-strip">
         <div class="bench-stat">
-          <span class="bench-val">22.9 <em>KiB</em></span>
-          <span class="bench-lbl">Brotli WASM (81.3 KiB raw · 0 imports)</span>
+          <span class="bench-val">23.1 <em>KiB</em></span>
+          <span class="bench-lbl">Brotli WASM (80.6 KiB raw · 0 imports)</span>
         </div>
         <div class="bench-stat">
           <span class="bench-val">1.24 <em>ms</em></span>
@@ -144,7 +144,7 @@
         </div>
         <div class="bench-stat">
           <span class="bench-val">90.5 <em>ns</em></span>
-          <span class="bench-lbl">macOS blood bench (178 ns Win x64)</span>
+          <span class="bench-lbl">macOS blood bench (188 ns Win x64)</span>
         </div>
       </div>
 
@@ -217,7 +217,7 @@
           <text x="740" y="110" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">Mock*Transport (blood test)</text>
 
           <rect x="620" y="144" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--accent)" />
-          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">acp_dispatch (22.9 KiB br WASM)</text>
+          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">acp_dispatch (23.1 KiB br WASM)</text>
         </svg>
       </div>
     </section>

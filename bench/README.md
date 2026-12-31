@@ -11,7 +11,7 @@ Curated raw JSON outputs:
 
 ## 1. Shared 57-Frame Strict-Profile Conformance Gate (`bench/conformance.mjs`)
 
-Before timing any compiled peer, `bench/conformance.mjs` verifies 57 live NDJSON frames over OS stdio (covering RFC 8259 + JSON-RPC 2.0 + `blood-acp` strict-profile policy: strict `u64` request IDs, duplicate-key & lone-surrogate rejection, 64-container nesting limit, and 256-key/object DoS bound):
+Before timing any compiled peer, `bench/conformance.mjs` verifies 57 live NDJSON frames over OS stdio (covering RFC 8259 + JSON-RPC 2.0 + `blood-acp` strict-profile policy: strict `u64` request IDs, duplicate-key & lone-surrogate rejection, and 64-container nesting limit; peers also enforce a 256-key/object DoS cap outside the 57-frame set):
 - Valid `initialize`, `session/new`, and `session/prompt` (including `u64::MAX` IDs, UTF-8 BOM, unordered keys, surrogate pairs, mid-codepoint 4-byte UTF-8 chunk splits, and nested arrays/objects at depth 64).
 - Silent handling of `session/cancel`, unknown notifications, and incoming JSON-RPC response frames.
 - Strict rejection of malformed JSON syntax, trailing tokens, unescaped control bytes, bad escapes, lone UTF-16 surrogates, invalid/overlong/CESU-8 UTF-8, nesting depth `65` (`> 64`), and duplicate object keys at any depth including `\uXXXX`-escaped equivalents (`-32700`), invalid envelopes/non-`u64` IDs (`-32600`), unknown methods (`-32601`), and invalid ACP v1 `params` (`-32602`).
@@ -53,12 +53,13 @@ All five agents were measured in one run of `node bench/compare_sdks.mjs`, strea
 | Target (Live OS Stdio Subprocess) | Pipelined `10k` (`window=64`) | Blood Ratio | 1-by-1 RTT (`1k` prompt) | Blood Ratio | Cold Start (p50) | Blood Ratio | Artifact / Deps |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | C++20 (`clang++ 23.1.7`, `-O3 -flto`) | `278,072` /s (`3.60 µs`) | `0.87×` | `22,409` /s (`39.2 µs` p50) | `1.02×` | `5.36 ms` | `0.85×` | `144.5 KiB` (`0` deps) |
-| **`blood-acp` (`v0.2.2`, Blood `0.0.28`)** | **`241,978` /s (`4.13 µs`)** | **baseline** | **`22,898` /s (`39.2 µs` p50)** | **baseline** | **`6.29 ms`** | **baseline** | **`204.0 KiB` (`0` deps)** |
+| **`blood-acp` (`v0.2.2`, Blood `0.0.28`)** | **`241,978` /s (`4.13 µs`)** | **baseline** | **`22,898` /s (`39.2 µs` p50)** | **baseline** | **`6.29 ms`** | **baseline** | **`205.0 KiB` (`0` deps)** |
 | Rust `1.89.0` stdlib (`-O3 LTO`) | `234,445` /s (`4.27 µs`) | `1.03×` | `22,789` /s (`39.7 µs` p50) | `1.00×` | `6.03 ms` | `0.96×` | `138.5 KiB` (`0` deps) |
 | TypeScript (`@agentclientprotocol/sdk@2.16.1`) | `25,244` /s (`39.61 µs`) | `9.59×` | `5,538` /s (`151.2 µs` p50) | `4.13×` | `180.37 ms` | `28.7×` | `11.3 MiB` + Node |
 | Python (`agent-client-protocol@1.2.0`) | `4,723` /s (`211.73 µs`) | `51.2×` | `1,289` /s (`738.1 µs` p50) | `17.8×` | `971.01 ms` | `154.4×` | `24.7 MiB` + Python |
 
 - Windows `1,000`-turn `session/new` 1-by-1 RTT: `blood-acp` `22,135` /s (`42.0 µs` p50) vs Rust `22,282` /s (`0.99×`), C++20 `23,011` /s (`0.96×`), TypeScript `5,962` /s (`3.71×`), Python `1,385` /s (`15.98×`).
+- Windows `10,000`-frame unthrottled pipe (`node bench/bench_pipe.mjs --frames 10000 --trials 3`): `blood-acp` `644,330` /s vs C++20 `717,875` /s (`0.90×`) and Rust stdlib `756,430` /s (`0.85×`).
 
 ---
 
@@ -66,8 +67,8 @@ All five agents were measured in one run of `node bench/compare_sdks.mjs`, strea
 
 - **`blood bench` (`blood_acp.bench_dispatch_prompt`, `0` steady-state heap allocs/frame):**
   - macOS arm64: **`90.47 ns/iter`** (p95 `94.41 ns`, **`1,558.5 MB/s`**, ~`11.05M` frames/s, `2.0 MiB` peak RSS) — down from `118.7 ns/iter` in `v0.2.1` (`-23.8%`).
-  - Windows x64: **`178.3 ns/iter`** (p95 `181.7 ns`, **`790.7 MB/s`**, ~`5.61M` frames/s) — down from `219.3 ns/iter` in `v0.2.1` (`-18.7%`).
-- **WASM (`docs/blood_acp.wasm`, `0` host imports):** `22.9 KiB` Brotli (`23,498` B) · `28.1 KiB` gzip (`28,769` B Win / `28,503` B macOS) · `81.3 KiB` raw (`83,277` B). Cold start (compile + instantiate + first `initialize`, no OS spawn): **`0.13 ms`** standalone on macOS arm64 (`0.15 ms` in harness) / **`0.35 ms`** on Windows x64.
+  - Windows x64: **`187.5 ns/iter`** (`752.0 MB/s`, ~`5.33M` frames/s; `178.3 ns/iter` before expanding inline `KeyStack` to 24 slots) — down from `219.3 ns/iter` in `v0.2.1` (`-14.5%`).
+- **WASM (`docs/blood_acp.wasm`, `0` host imports):** `23.1 KiB` Brotli (`23,659` B) · `28.5 KiB` gzip (`29,139` B) · `80.6 KiB` raw (`82,496` B). Cold start (compile + instantiate + first `initialize`, no OS spawn): **`0.13 ms`** standalone on macOS arm64 (`0.15 ms` in harness) / **`0.35 ms`** on Windows x64.
 
 | ACP v1 Frame (`docs/blood_acp.wasm`, `10,000` frames) | Windows x64 (`Node v24`) | Win p50 | macOS arm64 (`Node v26` standalone) |
 |---|---:|---:|---:|
@@ -79,10 +80,10 @@ All five agents were measured in one run of `node bench/compare_sdks.mjs`, strea
 
 ---
 
-## 5. Honest Scope & Limitations (`< 1.00×` cells)
+## 5. Scope & Limitations (`< 1.00×` cells)
 
 1. **Where compiled peers lead (`< 1.00×`):** Dynamic C++20 beats `blood-acp` on OS process cold start (`0.85×` on both OSes) and on Windows `window=64` pipelined stdio (`0.87×`, `278k` vs `242k` /s); Rust stdlib is `0.96×` on Windows cold start (`6.03 ms` vs `6.29 ms`) and `0.91×` on macOS 1-by-1 `session/new`.
-2. **Protocol surface & DoS bounds:** Official TypeScript and Python SDKs implement the full ACP v1/v2 surface. `blood-acp v0.2.2` covers core ACP v1 methods (`initialize`, `session/new`, `session/prompt`, `session/update`, `session/cancel`) with strict `u64` request IDs, a 64-container nesting limit, a 256-key/object cap (preventing quadratic duplicate-key DoS), duplicate-key & lone-surrogate rejection, and a 1 MiB NDJSON frame cap.
+2. **Protocol surface & DoS bounds:** Official TypeScript and Python SDKs implement the full ACP v1/v2 surface. `blood-acp v0.2.2` covers core ACP v1 methods (`initialize`, `session/new`, `session/prompt`, `session/update`, `session/cancel`) with strict `u64` request IDs, a 64-container nesting limit, a 256 unknown-keys/object cap (plus 1,024 active overflow key spans across nested scopes to prevent quadratic re-walk DoS), duplicate-key & lone-surrogate rejection, and a 1 MiB NDJSON frame cap.
 3. **Stateful multi-turn client:** Use `AcpClient` (`client_initialize`, `client_new_session`, `client_send_prompt`) for multi-turn byte-stream sessions; one-shot helpers allocate a fresh buffer per call.
 
 ---
@@ -93,7 +94,7 @@ All five agents were measured in one run of `node bench/compare_sdks.mjs`, strea
 # 1. Build native Blood, Rust stdlib, Rust serde_json, and C++20 binaries
 blood build --release --opt 3 --lto full -o bench/echo_agent_blood examples/echo_agent.blood
 rustc -C opt-level=3 -C lto=fat -C codegen-units=1 -C panic=abort -C strip=symbols bench/peers/echo_agent_rust.rs -o bench/echo_agent_rust
-cargo build --release --manifest-path bench/peers/rust_serde/Cargo.toml
+cargo build --release --locked --manifest-path bench/peers/rust_serde/Cargo.toml
 
 # C++20 peer: pass -fuse-ld=lld on Windows MSVC clang++; omit it on macOS Apple Clang
 clang++ -std=c++20 -O3 -flto -DNDEBUG -fuse-ld=lld bench/peers/echo_agent_cpp.cpp -o bench/echo_agent_cpp   # Windows / Linux LLD

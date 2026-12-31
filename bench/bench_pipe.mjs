@@ -55,6 +55,7 @@ function runTrial(binPath) {
   return new Promise((resolve, reject) => {
     const t0 = performance.now();
     const child = spawn(binPath, [], { stdio: ["pipe", "pipe", "pipe"] });
+    child.stdin.on("error", () => {});
     let outLines = 0;
     let outBytes = 0;
     let stderr = "";

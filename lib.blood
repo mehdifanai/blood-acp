@@ -740,34 +740,38 @@ priv fn hash_json_key_span(b: [u8], packed: u64) -> u64 {
 }
 
 priv struct KeyStack {
-    hashes: [u64; 8],
-    spans: [u64; 8],
+    hashes: [u64; 24],
+    spans: [u64; 24],
     top: u64,
+    ov_hashes: std.Vec<u64>,
+    ov_spans: std.Vec<u64>,
 }
 
 @inline
 priv fn new_key_stack() -> KeyStack {
     KeyStack {
-        hashes: [0; 8],
-        spans: [0; 8],
+        hashes: [0; 24],
+        spans: [0; 24],
         top: 0,
+        ov_hashes: std.Vec.new(),
+        ov_spans: std.Vec.new(),
     }
 }
 
 @derive(Copy)
 priv struct UnkKeyScope {
     saved_top: u64,
-    first_key_pos: u64,
+    saved_ov: u64,
     count: u64,
     p0: u64,
     p1: u64,
 }
 
 @inline
-priv fn unk_scope_begin(ks: KeyStack, first_pos: u64) -> UnkKeyScope {
+priv fn unk_scope_begin(ks: KeyStack, _first_pos: u64) -> UnkKeyScope {
     UnkKeyScope {
         saved_top: ks.top,
-        first_key_pos: first_pos,
+        saved_ov: ks.ov_hashes.len(),
         count: 0,
         p0: 0,
         p1: 0,
@@ -777,17 +781,35 @@ priv fn unk_scope_begin(ks: KeyStack, first_pos: u64) -> UnkKeyScope {
 @inline
 priv fn unk_scope_end(scope: UnkKeyScope, mut ks: KeyStack) {
     ks.top = scope.saved_top
+    while ks.ov_hashes.len() > scope.saved_ov {
+        let _ = ks.ov_hashes.pop() ?? 0
+        let _ = ks.ov_spans.pop() ?? 0
+    }
 }
 
 @inline
 @overflow(wrap)
-priv fn key_stack_try_push_span(mut ks: KeyStack, b: [u8], packed: u64) {
-    if ks.top < 8 {
+priv fn key_stack_push_hashed(mut ks: KeyStack, h: u64, packed: u64) -> bool {
+    if ks.top < 24 {
         let t = ks.top
-        ks.hashes[t] = hash_json_key_span(b, packed)
+        ks.hashes[t] = h
         ks.spans[t] = packed
         ks.top = t + 1
+        return true
     }
+    if ks.ov_hashes.len() >= 1024 {
+        return false
+    }
+    ks.ov_hashes.push(h)
+    ks.ov_spans.push(packed)
+    true
+}
+
+@inline
+@overflow(wrap)
+priv fn key_stack_try_push_span(mut ks: KeyStack, b: [u8], packed: u64) -> bool {
+    let h = hash_json_key_span(b, packed)
+    key_stack_push_hashed(mut ks, h, packed)
 }
 
 @overflow(wrap)
@@ -814,12 +836,14 @@ priv fn record_unknown_key(b: [u8], mut scope: UnkKeyScope, mut ks: KeyStack, k_
         if json_keys_equal_span(b, scope.p0, cur) || json_keys_equal_span(b, scope.p1, cur) {
             return false
         }
-        key_stack_try_push_span(mut ks, b, scope.p0)
-        if ks.top - scope.saved_top == 1 {
-            key_stack_try_push_span(mut ks, b, scope.p1)
+        if !key_stack_try_push_span(mut ks, b, scope.p0) {
+            return false
         }
-        if ks.top - scope.saved_top == 2 {
-            key_stack_try_push_span(mut ks, b, cur)
+        if !key_stack_try_push_span(mut ks, b, scope.p1) {
+            return false
+        }
+        if !key_stack_try_push_span(mut ks, b, cur) {
+            return false
         }
         scope.count = 3
         return true
@@ -832,30 +856,16 @@ priv fn record_unknown_key(b: [u8], mut scope: UnkKeyScope, mut ks: KeyStack, k_
         }
         idx += 1
     }
-    let cached = ks.top - scope.saved_top
-    if cached < n {
-        // Re-walk object prefix up to `k_s` for any unknown keys that spilled past the 8-slot cache.
-        let pos = scope.first_key_pos
-        while pos < k_s {
-            pos = skip_json_ws(b, pos)
-            if pos >= k_s {
-                break
-            }
-            let (kend, kesc) = skip_prevalidated_str(b, pos)
-            if json_keys_equal_span(b, pack_key_span(pos, kend, kesc), cur) {
-                return false
-            }
-            let colon = skip_json_ws(b, kend)
-            let vs = skip_json_ws(b, colon + 1)
-            let ve = skip_prevalidated_val(b, vs)
-            let comma = skip_json_ws(b, ve)
-            pos = comma + 1
+    let oi = scope.saved_ov
+    let olen = ks.ov_hashes.len()
+    while oi < olen {
+        if ks.ov_hashes[oi] == h && json_keys_equal_span(b, ks.ov_spans[oi], cur) {
+            return false
         }
-    } else if ks.top < 8 {
-        let t = ks.top
-        ks.hashes[t] = h
-        ks.spans[t] = cur
-        ks.top = t + 1
+        oi += 1
+    }
+    if !key_stack_push_hashed(mut ks, h, cur) {
+        return false
     }
     scope.count = n + 1
     true
@@ -4280,7 +4290,7 @@ test "v0.2.2 SERVER_VERSION, duplicate keys, lone surrogates, fused params prece
     let ok200 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":200,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200}}}}", "a", "0.2.2")
     assert ok200.len() == 1
     assert ok200[0].contains("\"id\":200")
-    let k300 = k200
+    let k300 = k200.clone()
     while ki < 300 {
         k300 = "${k300},\"k${ki}\":1"
         ki += 1
@@ -4288,4 +4298,16 @@ test "v0.2.2 SERVER_VERSION, duplicate keys, lone surrogates, fused params prece
     let rej300 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":300,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k300}}}}", "a", "0.2.2")
     assert rej300.len() == 1
     assert rej300[0].contains("-32700")
+
+    // 7. Nested large-first-value DoS guard: zero value re-walk across nested key scopes
+    let nested = "\"leaf\":1"
+    let ni: u64 = 0
+    while ni < 12 {
+        nested = "{\"big\":{${nested}},${k200}}"
+        ni += 1
+    }
+    // 12 nested levels * 201 keys > 1024 active open keys -> rejected fast (-32700) without re-walking nested values
+    let rej_nested = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":301,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"n\":${nested}}}", "a", "0.2.2")
+    assert rej_nested.len() == 1
+    assert rej_nested[0].contains("-32700")
 }

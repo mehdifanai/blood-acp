@@ -30,5 +30,5 @@
   <text x="740" y="120" text-anchor="middle" fill="#efede7" font-family="Consolas, monospace" font-size="12">Mock*Transport (blood test)</text>
 
   <rect x="624" y="154" width="232" height="46" rx="6" fill="#141312" stroke="#ed2344" />
-  <text x="740" y="182" text-anchor="middle" fill="#efede7" font-family="Consolas, monospace" font-size="12">acp_dispatch (22.9 KiB br WASM)</text>
+  <text x="740" y="182" text-anchor="middle" fill="#efede7" font-family="Consolas, monospace" font-size="12">acp_dispatch (23.1 KiB br WASM)</text>
 </svg>

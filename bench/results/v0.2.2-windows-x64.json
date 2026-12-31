@@ -19,25 +19,25 @@
     "cpp20": "57/57"
   },
   "artifacts": {
-    "blood_wasm_brotli_bytes": 23457,
-    "blood_wasm_gzip_bytes": 28769,
-    "blood_wasm_raw_bytes": 83662,
+    "blood_wasm_brotli_bytes": 23659,
+    "blood_wasm_gzip_bytes": 29139,
+    "blood_wasm_raw_bytes": 82496,
     "blood_wasm_host_imports": 0,
-    "blood_native_exe_bytes": 208896,
+    "blood_native_exe_bytes": 209920,
     "rust_stdlib_exe_bytes": 141824,
     "cpp20_stdlib_exe_bytes": 147968
   },
   "binary_sizes_bytes": {
-    "blood-acp (Native 0.2.2, Blood 0.0.28)": 208896,
+    "blood-acp (Native 0.2.2, Blood 0.0.28)": 209920,
     "Rust 1.89.0 stdlib (-O3 LTO)": 141824,
     "C++20 clang++ 23.1.7 (-O3 LTO)": 147968
   },
   "blood_bench_in_process": {
     "name": "blood_acp.bench_dispatch_prompt",
     "flags": "-O3",
-    "median_ns_per_iter": 178.3,
-    "p95_ns_per_iter": 181.7,
-    "mb_per_sec": 790.7,
+    "median_ns_per_iter": 187.5,
+    "p95_ns_per_iter": 265.1,
+    "mb_per_sec": 752.0,
     "steady_state_heap_allocs_per_frame": 0
   },
   "cold_start_to_first_initialize_15_runs": [

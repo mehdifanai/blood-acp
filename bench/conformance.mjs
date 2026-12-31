@@ -588,6 +588,10 @@ function parseCliPeers(argv) {
     { name: "blood", binPath: path.join(defaultBinDir, `echo_agent_blood${ext}`) },
     { name: "rust", binPath: path.join(defaultBinDir, `echo_agent_rust${ext}`) },
     { name: "cpp", binPath: path.join(defaultBinDir, `echo_agent_cpp${ext}`) },
+    {
+      name: "rust-serde",
+      binPath: path.join(defaultBinDir, "peers/rust_serde/target/release", `echo_agent_rust_serde${ext}`),
+    },
   ];
   const found = defaults.filter((p) => fs.existsSync(p.binPath));
   if (found.length === 0) {

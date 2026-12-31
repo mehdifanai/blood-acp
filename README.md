@@ -6,7 +6,7 @@
   <img src="docs/assets/logo-dark.svg" alt="blood-acp" width="380" />
 </picture>
 
-A `204.0 KiB` native &amp; `22.9 KiB` Brotli WASM Agent Client Protocol (ACP v1) SDK in pure [Blood](https://blood-lang.org).
+A `205.0 KiB` native &amp; `23.1 KiB` Brotli WASM Agent Client Protocol (ACP v1) SDK in pure [Blood](https://blood-lang.org).
 
 [Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Why Algebraic Effects?](#why-blood-swap-transport-effects-without-mocks) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
 
@@ -14,7 +14,7 @@ A `204.0 KiB` native &amp; `22.9 KiB` Brotli WASM Agent Client Protocol (ACP v1)
   <a href="https://github.com/mehdifanai/blood-acp/releases"><img src="https://img.shields.io/badge/Release-v0.2.2-dc1f3a" alt="Release v0.2.2" /></a>
   <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.28-dc1f3a" alt="Blood 0.0.28" /></a>
   <a href="https://github.com/mehdifanai/blood-acp/actions"><img src="https://github.com/mehdifanai/blood-acp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
-  <a href="https://blood-acp.pages.dev/"><img src="https://img.shields.io/badge/WASM-22.9_KiB_br_%7C_0_imports-141312?labelColor=dc1f3a" alt="22.9 KiB Brotli WASM, 0 host imports" /></a>
+  <a href="https://blood-acp.pages.dev/"><img src="https://img.shields.io/badge/WASM-23.1_KiB_br_%7C_0_imports-141312?labelColor=dc1f3a" alt="23.1 KiB Brotli WASM, 0 host imports" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-141312" alt="MIT License" /></a>
 </p>
 
@@ -33,7 +33,7 @@ A `204.0 KiB` native &amp; `22.9 KiB` Brotli WASM Agent Client Protocol (ACP v1)
   </a>
 </p>
 
-Live Playground (`22.9 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
+Live Playground (`23.1 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
 
 <details>
 <summary>Live browser playground recording &amp; Light/Dark screenshots</summary>
@@ -87,14 +87,14 @@ Every compiled peer passes the identical `57/57` RFC 8259 + ACP v1 conformance g
 
 | Target (`session/prompt` live stdio) | macOS arm64 (`50k` pipe) | Windows x64 (`10k` stream) | Cold Start (macOS / Win) | Artifact |
 |---|---:|---:|---:|---:|
-| **`blood-acp` (`v0.2.2`, pure Blood)** | **`4.62M /s` (`1.00×`)** | **`242k /s` (`1.00×`)** | **`1.24 ms` / `6.29 ms`** | **`22.9 KiB` br WASM · `204 KiB` exe** |
+| **`blood-acp` (`v0.2.2`, pure Blood)** | **`4.62M /s` (`1.00×`)** | **`242k /s` (`1.00×`)** | **`1.24 ms` / `6.29 ms`** | **`23.1 KiB` br WASM · `205 KiB` exe** |
 | C++20 (`-O3 -flto`, `57/57`) | `3.75M /s` (`1.23×`) | `278k /s` (`0.87×`) | `1.06 ms` / `5.36 ms` | `54 KiB` dyn / `145 KiB` exe |
 | Rust stdlib (`-O3 LTO`, `57/57`) | `3.56M /s` (`1.30×`) | `234k /s` (`1.03×`) | `1.48 ms` / `6.03 ms` | `312 KiB` / `139 KiB` exe |
 | Rust `serde_json` (`-O3 LTO`, `57/57`) | `1.29M /s` (`3.57×`) | — | `1.31 ms` / — | `328 KiB` Mach-O |
 | TypeScript (`@agentclientprotocol/sdk`) | — | `25.2k /s` (`9.59×`) | — / `180.4 ms` (`28.7×`) | `11.3 MiB` + Node |
 | Python (`agent-client-protocol`) | — | `4.7k /s` (`51.2×`) | — / `971.0 ms` (`154×`) | `24.7 MiB` + Python |
 
-Full methodology, 1-by-1 RTT tables, `blood bench` (`90.5 ns/iter` macOS arm64 / `178.3 ns/iter` Windows x64), WASM micro-benchmarks, honest `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
+Full methodology, 1-by-1 RTT tables, `blood bench` (`90.5 ns/iter` macOS arm64 / `187.5 ns/iter` Windows x64), WASM micro-benchmarks, `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
 
 ---
 
@@ -120,10 +120,10 @@ Pipe official ACP v1 NDJSON frames incrementally into `examples/echo_agent.blood
 ### 2. Build Native Binary or Standalone WASM
 
 ```bash
-# Native standalone release binary (~204.0 KiB Win x64 / ~229.1 KiB macOS arm64)
+# Native standalone release binary (~205.0 KiB Win x64 / ~229.1 KiB macOS arm64)
 blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood
 
-# Standalone WebAssembly binary (22.9 KiB Brotli, 0 host imports; on macOS install `brew install lld`)
+# Standalone WebAssembly binary (23.1 KiB Brotli, 0 host imports; on macOS install `brew install lld`)
 blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 

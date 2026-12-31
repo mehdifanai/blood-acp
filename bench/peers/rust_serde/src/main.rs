@@ -76,6 +76,176 @@ impl<'de> Visitor<'de> for StrictValVisitor {
     }
 }
 
+struct StrOrStrictSeed {
+    depth: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for StrOrStrictSeed {
+    type Value = Option<String>;
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<Option<String>, D::Error> {
+        struct V { depth: usize }
+        impl<'de> Visitor<'de> for V {
+            type Value = Option<String>;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("string or JSON value") }
+            fn visit_str<E>(self, v: &str) -> Result<Option<String>, E> { Ok(Some(v.to_owned())) }
+            fn visit_string<E>(self, v: String) -> Result<Option<String>, E> { Ok(Some(v)) }
+            fn visit_bool<E>(self, _: bool) -> Result<Option<String>, E> { Ok(None) }
+            fn visit_i64<E>(self, _: i64) -> Result<Option<String>, E> { Ok(None) }
+            fn visit_u64<E>(self, _: u64) -> Result<Option<String>, E> { Ok(None) }
+            fn visit_f64<E>(self, _: f64) -> Result<Option<String>, E> { Ok(None) }
+            fn visit_unit<E>(self) -> Result<Option<String>, E> { Ok(None) }
+            fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<Option<String>, A::Error> {
+                StrictValVisitor { depth: self.depth }.visit_seq(s)?;
+                Ok(None)
+            }
+            fn visit_map<A: MapAccess<'de>>(self, m: A) -> Result<Option<String>, A::Error> {
+                StrictValVisitor { depth: self.depth }.visit_map(m)?;
+                Ok(None)
+            }
+        }
+        d.deserialize_any(V { depth: self.depth })
+    }
+}
+
+struct OptNullOrStrSeed {
+    depth: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for OptNullOrStrSeed {
+    type Value = bool;
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<bool, D::Error> {
+        struct V { depth: usize }
+        impl<'de> Visitor<'de> for V {
+            type Value = bool;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("string or null") }
+            fn visit_str<E>(self, _: &str) -> Result<bool, E> { Ok(true) }
+            fn visit_unit<E>(self) -> Result<bool, E> { Ok(true) }
+            fn visit_bool<E>(self, _: bool) -> Result<bool, E> { Ok(false) }
+            fn visit_i64<E>(self, _: i64) -> Result<bool, E> { Ok(false) }
+            fn visit_u64<E>(self, _: u64) -> Result<bool, E> { Ok(false) }
+            fn visit_f64<E>(self, _: f64) -> Result<bool, E> { Ok(false) }
+            fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<bool, A::Error> {
+                StrictValVisitor { depth: self.depth }.visit_seq(s)?;
+                Ok(false)
+            }
+            fn visit_map<A: MapAccess<'de>>(self, m: A) -> Result<bool, A::Error> {
+                StrictValVisitor { depth: self.depth }.visit_map(m)?;
+                Ok(false)
+            }
+        }
+        d.deserialize_any(V { depth: self.depth })
+    }
+}
+
+struct OptNullOrBoolSeed {
+    depth: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for OptNullOrBoolSeed {
+    type Value = bool;
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<bool, D::Error> {
+        struct V { depth: usize }
+        impl<'de> Visitor<'de> for V {
+            type Value = bool;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("bool or null") }
+            fn visit_bool<E>(self, _: bool) -> Result<bool, E> { Ok(true) }
+            fn visit_unit<E>(self) -> Result<bool, E> { Ok(true) }
+            fn visit_str<E>(self, _: &str) -> Result<bool, E> { Ok(false) }
+            fn visit_i64<E>(self, _: i64) -> Result<bool, E> { Ok(false) }
+            fn visit_u64<E>(self, _: u64) -> Result<bool, E> { Ok(false) }
+            fn visit_f64<E>(self, _: f64) -> Result<bool, E> { Ok(false) }
+            fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<bool, A::Error> {
+                StrictValVisitor { depth: self.depth }.visit_seq(s)?;
+                Ok(false)
+            }
+            fn visit_map<A: MapAccess<'de>>(self, m: A) -> Result<bool, A::Error> {
+                StrictValVisitor { depth: self.depth }.visit_map(m)?;
+                Ok(false)
+            }
+        }
+        d.deserialize_any(V { depth: self.depth })
+    }
+}
+
+/// Validates initialize sub-objects matching lib.blood's `scan_init_subobj_fused`:
+/// mode 1 = clientCapabilities ({ fs?: mode 2, terminal?: bool|null })
+/// mode 2 = clientCapabilities.fs ({ readTextFile?: bool|null, writeTextFile?: bool|null })
+/// mode 3 = clientInfo ({ name?: str|null, version?: str|null })
+struct InitSubObjSeed {
+    depth: usize,
+    mode: u8,
+}
+
+impl<'de> DeserializeSeed<'de> for InitSubObjSeed {
+    type Value = bool;
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<bool, D::Error> {
+        struct V { depth: usize, mode: u8 }
+        impl<'de> Visitor<'de> for V {
+            type Value = bool;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("object or null") }
+            fn visit_unit<E>(self) -> Result<bool, E> { Ok(true) }
+            fn visit_bool<E>(self, _: bool) -> Result<bool, E> { Ok(false) }
+            fn visit_i64<E>(self, _: i64) -> Result<bool, E> { Ok(false) }
+            fn visit_u64<E>(self, _: u64) -> Result<bool, E> { Ok(false) }
+            fn visit_f64<E>(self, _: f64) -> Result<bool, E> { Ok(false) }
+            fn visit_str<E>(self, _: &str) -> Result<bool, E> { Ok(false) }
+            fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<bool, A::Error> {
+                StrictValVisitor { depth: self.depth }.visit_seq(s)?;
+                Ok(false)
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<bool, A::Error> {
+                let next = self.depth + 1;
+                if next > MAX_DEPTH {
+                    return Err(de::Error::custom("depth > 64"));
+                }
+                let mut seen: Vec<String> = Vec::new();
+                let mut seen_big: Option<HashSet<String>> = None;
+                let mut count = 0usize;
+                let mut ok = true;
+                while let Some(k) = map.next_key::<String>()? {
+                    count += 1;
+                    if count > MAX_OBJECT_KEYS {
+                        return Err(de::Error::custom("object keys > 256"));
+                    }
+                    if let Some(set) = seen_big.as_mut() {
+                        if !set.insert(k.clone()) { return Err(de::Error::custom("dup")); }
+                    } else if seen.iter().any(|p| p == &k) {
+                        return Err(de::Error::custom("dup"));
+                    } else if seen.len() >= 16 {
+                        let mut set: HashSet<String> = seen.drain(..).collect();
+                        set.insert(k.clone());
+                        seen_big = Some(set);
+                    } else {
+                        seen.push(k.clone());
+                    }
+                    match (self.mode, k.as_str()) {
+                        (1, "fs") => {
+                            if !map.next_value_seed(InitSubObjSeed { depth: next, mode: 2 })? {
+                                ok = false;
+                            }
+                        }
+                        (1, "terminal") | (2, "readTextFile") | (2, "writeTextFile") => {
+                            if !map.next_value_seed(OptNullOrBoolSeed { depth: next })? {
+                                ok = false;
+                            }
+                        }
+                        (3, "name") | (3, "version") => {
+                            if !map.next_value_seed(OptNullOrStrSeed { depth: next })? {
+                                ok = false;
+                            }
+                        }
+                        _ => {
+                            map.next_value_seed(StrictVal { depth: next })?;
+                        }
+                    }
+                }
+                Ok(ok)
+            }
+        }
+        d.deserialize_any(V { depth: self.depth, mode: self.mode })
+    }
+}
+
 #[derive(Default)]
 struct RootFrame {
     is_object: bool,
@@ -88,7 +258,6 @@ struct RootFrame {
     has_result_or_error: bool,
     has_params: bool,
     params_is_object: bool,
-    // Sticky shape flags for ACP v1 params
     init_proto_ok: bool,
     init_bad: bool,
     new_cwd: Option<String>,
@@ -112,9 +281,8 @@ impl<'de> de::Deserialize<'de> for IdVal {
             fn visit_bool<E>(self, _: bool) -> Result<IdVal, E> { Ok(IdVal(None)) }
             fn visit_str<E>(self, _: &str) -> Result<IdVal, E> { Ok(IdVal(None)) }
             fn visit_unit<E>(self) -> Result<IdVal, E> { Ok(IdVal(None)) }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut s: A) -> Result<IdVal, A::Error> {
-                if 2 > MAX_DEPTH { return Err(de::Error::custom("depth")); }
-                while s.next_element_seed(StrictVal { depth: 2 })?.is_some() {}
+            fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<IdVal, A::Error> {
+                StrictValVisitor { depth: 1 }.visit_seq(s)?;
                 Ok(IdVal(None))
             }
             fn visit_map<A: MapAccess<'de>>(self, m: A) -> Result<IdVal, A::Error> {
@@ -141,9 +309,8 @@ impl<'de, 'a> DeserializeSeed<'de> for ParamsSeed<'a> {
             fn visit_f64<E>(self, _: f64) -> Result<(), E> { Ok(()) }
             fn visit_str<E>(self, _: &str) -> Result<(), E> { Ok(()) }
             fn visit_unit<E>(self) -> Result<(), E> { Ok(()) }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut s: A) -> Result<(), A::Error> {
-                while s.next_element_seed(StrictVal { depth: 2 })?.is_some() {}
-                Ok(())
+            fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<(), A::Error> {
+                StrictValVisitor { depth: 1 }.visit_seq(s)
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
                 self.0.params_is_object = true;
@@ -171,32 +338,18 @@ impl<'de, 'a> DeserializeSeed<'de> for ParamsSeed<'a> {
                             let v = map.next_value::<IdVal>()?;
                             if v.0.is_some() { self.0.init_proto_ok = true; } else { self.0.init_bad = true; }
                         }
-                        "cwd" => {
-                            struct StrOrOther(Option<String>);
-                            impl<'de> de::Deserialize<'de> for StrOrOther {
-                                fn deserialize<D: de::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                                    struct SV;
-                                    impl<'de> Visitor<'de> for SV {
-                                        type Value = StrOrOther;
-                                        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("str") }
-                                        fn visit_str<E>(self, v: &str) -> Result<StrOrOther, E> { Ok(StrOrOther(Some(v.to_owned()))) }
-                                        fn visit_string<E>(self, v: String) -> Result<StrOrOther, E> { Ok(StrOrOther(Some(v))) }
-                                        fn visit_bool<E>(self, _: bool) -> Result<StrOrOther, E> { Ok(StrOrOther(None)) }
-                                        fn visit_i64<E>(self, _: i64) -> Result<StrOrOther, E> { Ok(StrOrOther(None)) }
-                                        fn visit_u64<E>(self, _: u64) -> Result<StrOrOther, E> { Ok(StrOrOther(None)) }
-                                        fn visit_f64<E>(self, _: f64) -> Result<StrOrOther, E> { Ok(StrOrOther(None)) }
-                                        fn visit_unit<E>(self) -> Result<StrOrOther, E> { Ok(StrOrOther(None)) }
-                                        fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<StrOrOther, A::Error> {
-                                            StrictValVisitor { depth: 2 }.visit_seq(s)?; Ok(StrOrOther(None))
-                                        }
-                                        fn visit_map<A: MapAccess<'de>>(self, m: A) -> Result<StrOrOther, A::Error> {
-                                            StrictValVisitor { depth: 2 }.visit_map(m)?; Ok(StrOrOther(None))
-                                        }
-                                    }
-                                    d.deserialize_any(SV)
-                                }
+                        "clientCapabilities" => {
+                            if !map.next_value_seed(InitSubObjSeed { depth: 2, mode: 1 })? {
+                                self.0.init_bad = true;
                             }
-                            match map.next_value::<StrOrOther>()?.0 {
+                        }
+                        "clientInfo" => {
+                            if !map.next_value_seed(InitSubObjSeed { depth: 2, mode: 3 })? {
+                                self.0.init_bad = true;
+                            }
+                        }
+                        "cwd" => {
+                            match map.next_value_seed(StrOrStrictSeed { depth: 2 })? {
                                 Some(s) if !s.is_empty() => self.0.new_cwd = Some(s),
                                 _ => self.0.new_bad = true,
                             }
@@ -228,31 +381,7 @@ impl<'de, 'a> DeserializeSeed<'de> for ParamsSeed<'a> {
                             if !map.next_value::<ArrCheck>()?.0 { self.0.new_bad = true; }
                         }
                         "sessionId" => {
-                            struct StrCheck(Option<String>);
-                            impl<'de> de::Deserialize<'de> for StrCheck {
-                                fn deserialize<D: de::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                                    struct SV;
-                                    impl<'de> Visitor<'de> for SV {
-                                        type Value = StrCheck;
-                                        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("str") }
-                                        fn visit_str<E>(self, v: &str) -> Result<StrCheck, E> { Ok(StrCheck(Some(v.to_owned()))) }
-                                        fn visit_string<E>(self, v: String) -> Result<StrCheck, E> { Ok(StrCheck(Some(v))) }
-                                        fn visit_bool<E>(self, _: bool) -> Result<StrCheck, E> { Ok(StrCheck(None)) }
-                                        fn visit_i64<E>(self, _: i64) -> Result<StrCheck, E> { Ok(StrCheck(None)) }
-                                        fn visit_u64<E>(self, _: u64) -> Result<StrCheck, E> { Ok(StrCheck(None)) }
-                                        fn visit_f64<E>(self, _: f64) -> Result<StrCheck, E> { Ok(StrCheck(None)) }
-                                        fn visit_unit<E>(self) -> Result<StrCheck, E> { Ok(StrCheck(None)) }
-                                        fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<StrCheck, A::Error> {
-                                            StrictValVisitor { depth: 2 }.visit_seq(s)?; Ok(StrCheck(None))
-                                        }
-                                        fn visit_map<A: MapAccess<'de>>(self, m: A) -> Result<StrCheck, A::Error> {
-                                            StrictValVisitor { depth: 2 }.visit_map(m)?; Ok(StrCheck(None))
-                                        }
-                                    }
-                                    d.deserialize_any(SV)
-                                }
-                            }
-                            match map.next_value::<StrCheck>()?.0 {
+                            match map.next_value_seed(StrOrStrictSeed { depth: 2 })? {
                                 Some(s) if !s.is_empty() => self.0.prompt_sess = Some(s),
                                 _ => self.0.prompt_bad = true,
                             }
@@ -270,6 +399,7 @@ impl<'de, 'a> DeserializeSeed<'de> for ParamsSeed<'a> {
                                             let mut seen: Vec<String> = Vec::new();
                                             let mut seen_big: Option<HashSet<String>> = None;
                                             let mut cnt = 0usize;
+                                            let mut has_type_str = false;
                                             let mut is_text = false;
                                             let mut text: Option<String> = None;
                                             let mut bad = false;
@@ -288,33 +418,13 @@ impl<'de, 'a> DeserializeSeed<'de> for ParamsSeed<'a> {
                                                     seen.push(k.clone());
                                                 }
                                                 if k == "type" || k == "text" {
-                                                    struct OptS(Option<String>);
-                                                    impl<'de> de::Deserialize<'de> for OptS {
-                                                        fn deserialize<D: de::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                                                            struct S;
-                                                            impl<'de> Visitor<'de> for S {
-                                                                type Value = OptS;
-                                                                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("s") }
-                                                                fn visit_str<E>(self, v: &str) -> Result<OptS, E> { Ok(OptS(Some(v.to_owned()))) }
-                                                                fn visit_string<E>(self, v: String) -> Result<OptS, E> { Ok(OptS(Some(v))) }
-                                                                fn visit_bool<E>(self, _: bool) -> Result<OptS, E> { Ok(OptS(None)) }
-                                                                fn visit_i64<E>(self, _: i64) -> Result<OptS, E> { Ok(OptS(None)) }
-                                                                fn visit_u64<E>(self, _: u64) -> Result<OptS, E> { Ok(OptS(None)) }
-                                                                fn visit_f64<E>(self, _: f64) -> Result<OptS, E> { Ok(OptS(None)) }
-                                                                fn visit_unit<E>(self) -> Result<OptS, E> { Ok(OptS(None)) }
-                                                                fn visit_seq<A: SeqAccess<'de>>(self, s: A) -> Result<OptS, A::Error> {
-                                                                    StrictValVisitor { depth: 4 }.visit_seq(s)?; Ok(OptS(None))
-                                                                }
-                                                                fn visit_map<A: MapAccess<'de>>(self, m: A) -> Result<OptS, A::Error> {
-                                                                    StrictValVisitor { depth: 4 }.visit_map(m)?; Ok(OptS(None))
-                                                                }
-                                                            }
-                                                            d.deserialize_any(S)
-                                                        }
-                                                    }
-                                                    let v = m.next_value::<OptS>()?.0;
+                                                    let v = m.next_value_seed(StrOrStrictSeed { depth: 4 })?;
                                                     if k == "type" {
-                                                        if v.as_deref() == Some("text") { is_text = true; } else { bad = true; }
+                                                        match v.as_deref() {
+                                                            Some("text") => { has_type_str = true; is_text = true; }
+                                                            Some(_) => { has_type_str = true; }
+                                                            None => { bad = true; }
+                                                        }
                                                     } else if let Some(s) = v {
                                                         text = Some(s);
                                                     } else {
@@ -324,7 +434,8 @@ impl<'de, 'a> DeserializeSeed<'de> for ParamsSeed<'a> {
                                                     m.next_value_seed(StrictVal { depth: 4 })?;
                                                 }
                                             }
-                                            Ok(BlockCheck { ok: !bad && is_text && text.is_some(), text })
+                                            let ok = !bad && has_type_str && (!is_text || text.is_some());
+                                            Ok(BlockCheck { ok, text: if is_text { text } else { None } })
                                         }
                                         fn visit_bool<E>(self, _: bool) -> Result<BlockCheck, E> { Ok(BlockCheck { ok: false, text: None }) }
                                         fn visit_i64<E>(self, _: i64) -> Result<BlockCheck, E> { Ok(BlockCheck { ok: false, text: None }) }
@@ -425,15 +536,15 @@ fn parse_frame(s: &str) -> Result<RootFrame, ()> {
                         }
                         match k.as_str() {
                             "jsonrpc" => {
-                                let v: serde_json::Value = map.next_value()?;
-                                if v.as_str() == Some("2.0") { self.0.jsonrpc_ok = true; }
+                                if map.next_value_seed(StrOrStrictSeed { depth: 1 })?.as_deref() == Some("2.0") {
+                                    self.0.jsonrpc_ok = true;
+                                }
                             }
                             "method" => {
                                 self.0.has_method = true;
-                                let v: serde_json::Value = map.next_value()?;
-                                if let Some(ms) = v.as_str() {
+                                if let Some(ms) = map.next_value_seed(StrOrStrictSeed { depth: 1 })? {
                                     self.0.method_valid = true;
-                                    self.0.method = ms.to_owned();
+                                    self.0.method = ms;
                                 }
                             }
                             "id" => {
@@ -464,26 +575,6 @@ fn parse_frame(s: &str) -> Result<RootFrame, ()> {
     Ok(frame)
 }
 
-fn has_negative_zero_id(s: &str) -> bool {
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i + 5 < b.len() {
-        if b[i] == b'"' && b[i + 1] == b'i' && b[i + 2] == b'd' && b[i + 3] == b'"' {
-            let mut j = i + 4;
-            while j < b.len() && matches!(b[j], b' ' | b'\t' | b'\r' | b'\n') { j += 1; }
-            if j < b.len() && b[j] == b':' {
-                j += 1;
-                while j < b.len() && matches!(b[j], b' ' | b'\t' | b'\r' | b'\n') { j += 1; }
-                if j + 1 < b.len() && b[j] == b'-' && b[j + 1] == b'0' {
-                    return true;
-                }
-            }
-        }
-        i += 1;
-    }
-    false
-}
-
 fn handle_line(raw: &[u8], out: &mut Vec<u8>) {
     let s = match std::str::from_utf8(raw) {
         Ok(v) => v.strip_prefix('\u{FEFF}').unwrap_or(v).trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n')),
@@ -508,7 +599,7 @@ fn handle_line(raw: &[u8], out: &mut Vec<u8>) {
         return;
     }
     let id_val = if f.has_id {
-        if f.id_u64.is_none() || has_negative_zero_id(s) {
+        if f.id_u64.is_none() {
             out.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"invalid id\"}}\n");
             return;
         }
@@ -562,6 +653,14 @@ fn handle_line(raw: &[u8], out: &mut Vec<u8>) {
     }
 }
 
+fn fail_oversized(stdout: &mut io::StdoutLock<'_>, out: &mut Vec<u8>) -> ! {
+    if !out.is_empty() {
+        let _ = stdout.write_all(out);
+        let _ = stdout.flush();
+    }
+    std::process::exit(1);
+}
+
 fn main() -> io::Result<()> {
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
@@ -586,10 +685,10 @@ fn main() -> io::Result<()> {
             if let Some(rel) = chunk[pos..n].iter().position(|&b| b == b'\n') {
                 let end = pos + rel;
                 if pending.is_empty() {
-                    if end - pos > MAX_FRAME_BYTES { return Ok(()); }
+                    if end - pos > MAX_FRAME_BYTES { fail_oversized(&mut stdout, &mut out); }
                     handle_line(&chunk[pos..end], &mut out);
                 } else {
-                    if pending.len() + (end - pos) > MAX_FRAME_BYTES { return Ok(()); }
+                    if pending.len() + (end - pos) > MAX_FRAME_BYTES { fail_oversized(&mut stdout, &mut out); }
                     pending.extend_from_slice(&chunk[pos..end]);
                     handle_line(&pending, &mut out);
                     pending.clear();
@@ -600,7 +699,7 @@ fn main() -> io::Result<()> {
                 }
                 pos = end + 1;
             } else {
-                if pending.len() + (n - pos) > MAX_FRAME_BYTES { return Ok(()); }
+                if pending.len() + (n - pos) > MAX_FRAME_BYTES { fail_oversized(&mut stdout, &mut out); }
                 pending.extend_from_slice(&chunk[pos..n]);
                 break;
             }
