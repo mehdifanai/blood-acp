@@ -1,6 +1,6 @@
 Package {
     name: "blood_acp"
-    version: "0.2.3"
+    version: "0.3.0"
     toolchain: "0.0.28"
     caps: [.Stdio]
     ffi: Ffi { symbols: ["acp_dispatch"] }

@@ -15,10 +15,12 @@
 
 | Method | Kind | Wire Payload Summary |
 |---|---|---|
-| `initialize` | Request (`id: u64`) | `params: { protocolVersion, clientCapabilities: { fs: { readTextFile, writeTextFile }, terminal }, clientInfo: { name, version } }` -> `result: { protocolVersion: 1, agentCapabilities, agentInfo }` |
-| `session/new` | Request (`id: u64`) | `params: { cwd, mcpServers: [...] }` -> `result: { sessionId }` |
-| `session/prompt` | Request (`id: u64`) | `params: { sessionId, prompt: [{ type: "text", text }] }` -> streams `session/update` notification(s), then returns `result: { stopReason: "end_turn" }` |
-| `session/update` | Notification (no `id`) | `params: { sessionId, update: { sessionUpdate: "agent_message_chunk" \| "agent_thought_chunk", content: { type: "text", text } } }` |
+| `initialize` | Request (`id: u64 \| str`) | `params: { protocolVersion, clientCapabilities: { fs: { readTextFile, writeTextFile }, terminal }, clientInfo: { name, version } }` -> `result: { protocolVersion: 1, agentCapabilities: { loadSession: true, ... }, agentInfo }` |
+| `session/new` | Request (`id: u64 \| str`) | `params: { cwd, mcpServers: [...] }` -> `result: { sessionId }` |
+| `session/load` | Request (`id: u64 \| str`) | `params: { sessionId, cwd, mcpServers?: [...] }` -> `result: {}` |
+| `authenticate` | Request (`id: u64 \| str`) | `params: { methodId }` (non-empty string) -> `result: {}` |
+| `session/prompt` | Request (`id: u64 \| str`) | `params: { sessionId, prompt: [{ type: "text", text } \| { type: "resource_link", uri, name? }] }` -> streams `session/update` notification(s), then returns `result: { stopReason: "end_turn" }` |
+| `session/update` | Notification (no `id`) | `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan` |
 | `session/cancel` | Notification (no `id`) | `params: { sessionId }` (omitted `id` emits no reply; carrying an `id` returns `-32600 InvalidRequest`) |
 
 ### Error & Edge-Case Handling

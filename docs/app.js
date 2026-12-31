@@ -29,6 +29,30 @@ const PRESETS = {
     null,
     2
   ),
+  session_load: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "load-req-1",
+      method: "session/load",
+      params: {
+        sessionId: "sess_blood_01",
+        cwd: "/workspace/demo",
+        mcpServers: [],
+      },
+    },
+    null,
+    2
+  ),
+  authenticate: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "auth-req-1",
+      method: "authenticate",
+      params: { methodId: "oauth-token" },
+    },
+    null,
+    2
+  ),
   session_prompt: JSON.stringify(
     {
       jsonrpc: "2.0",
@@ -37,6 +61,25 @@ const PRESETS = {
       params: {
         sessionId: "sess_blood_01",
         prompt: [{ type: "text", text: "ping from Blood WASM" }],
+      },
+    },
+    null,
+    2
+  ),
+  resource_link: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "res-req-1",
+      method: "session/prompt",
+      params: {
+        sessionId: "sess_blood_01",
+        prompt: [
+          {
+            type: "resource_link",
+            uri: "file:///workspace/lib.blood",
+            name: "lib.blood",
+          },
+        ],
       },
     },
     null,
@@ -54,9 +97,9 @@ const PRESETS = {
   unknown_method: JSON.stringify(
     {
       jsonrpc: "2.0",
-      id: 9,
-      method: "session/load",
-      params: { sessionId: "sess_blood_01" },
+      id: "unk-9",
+      method: "workspace/unknown",
+      params: {},
     },
     null,
     2
