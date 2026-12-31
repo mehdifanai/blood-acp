@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and Ideas
+    url: https://github.com/mehdifanai/blood-acp/discussions
+    about: Ask usage questions, share benchmarks, or propose protocol ideas in GitHub Discussions.
+  - name: Security Vulnerability
+    url: https://github.com/mehdifanai/blood-acp/blob/main/SECURITY.md
+    about: Report parser, WASM FFI, or framing vulnerabilities privately via SECURITY.md.

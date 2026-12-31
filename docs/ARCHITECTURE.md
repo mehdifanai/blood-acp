@@ -2,11 +2,12 @@
 
 ## 1. Design Philosophy
 
-`blood-acp` implements the **Agent Client Protocol (ACP v1)** over JSON-RPC 2.0 newline-delimited JSON (NDJSON) using Blood's two standout systems features:
+`blood-acp` implements the **Agent Client Protocol (ACP v1)** over JSON-RPC 2.0 newline-delimited JSON (NDJSON) using two core Blood capabilities:
 
-1. **Zero-copy JSON parsing & typed encoding** via `std.json.Cursor` and `std.json.Writer`, emitting exact official ACP v1 `camelCase` wire keys (`protocolVersion`, `clientCapabilities`, `sessionId`, `stopReason`) and `ContentBlock[]` arrays.
-2. **Explicit algebraic effects (`service Transport`)** so client/agent protocol logic (`needs { Transport } fails { AcpError }`) is completely decoupled from I/O:
-   - Production CLI processes inject `StdioTransport` (or `run_stdio_echo_agent`, which buffers `std.sys.Stdio.read_in` line-by-line so responses flush before EOF without deadlocking interactive editors).
+1. **Single-pass RFC 8259 byte validation + zero-allocation `Bytes` writer** via `validate_and_index_rpc_object` (64-container nesting limit, checked trap-free `u64` span parsing, `std.json.decode_escape_at` + `std.json.push_str_bytes` on escaped slow paths, `0` steady-state heap allocations/frame), emitting official ACP v1 `camelCase` wire keys (`protocolVersion`, `clientCapabilities`, `sessionId`, `stopReason`) and `ContentBlock[]` arrays.
+2. **Explicit algebraic effects (`service Transport`)** so client and agent protocol logic (`needs { Transport } fails { AcpError }`) is decoupled from I/O:
+   - Production CLI servers use `run_stdio_echo_agent` over `std.sys.Stdio`, which provides a zero-copy `chunk.view_of()` fast path when `pending` is empty, SIMD `std.bytes.find_byte` newline scanning, a 1 MiB frame cap, and per-line invalid-UTF-8 `-32700` recovery without dropping earlier valid lines in the same read batch. Custom `str`-based `Transport` servers use `serve_frames_until_eof`.
+   - Multi-turn clients use `AcpClient` (`new_client`, `client_initialize`, `client_new_session`, `client_send_prompt`) so unread trailing lines and split mid-frame bytes are preserved across calls.
    - Native unit tests inject pure in-memory layers (`MockInitTransport`, `MockSessionTransport`, `MockPromptTransport`, or `std.sys.Stdio.Capture`) with `provide { ... }`.
    - Browser playgrounds compile `wasm_bridge.blood` directly to a standalone `wasm32-unknown-unknown` `cdylib` (`0` host imports).
 
@@ -18,28 +19,30 @@
 | `session/new` | Request (`id: u64`) | `params: { cwd, mcpServers: [...] }` -> `result: { sessionId }` |
 | `session/prompt` | Request (`id: u64`) | `params: { sessionId, prompt: [{ type: "text", text }] }` -> streams `session/update` notification(s), then returns `result: { stopReason: "end_turn" }` |
 | `session/update` | Notification (no `id`) | `params: { sessionId, update: { sessionUpdate: "agent_message_chunk" \| "agent_thought_chunk", content: { type: "text", text } } }` |
-| `session/cancel` | Notification (no `id`) | `params: { sessionId }` (JSON-RPC 2.0 forbids replying to notifications) |
+| `session/cancel` | Notification (no `id`) | `params: { sessionId }` (omitted `id` emits no reply; carrying an `id` returns `-32600 InvalidRequest`) |
 
 ### Error & Edge-Case Handling
-- Leading UTF-8 BOM (`\u{FEFF}`) is stripped consistently across envelope, request, and response decoders (`strip_bom_trim`) for safe Windows PowerShell and file piping.
-- JSON-RPC remote error replies (`{"error":{"code":...,"message":...}}`) surface as typed `AcpError.Remote { code, message }`.
-- `send_prompt` loops past interleaved `session/update` notifications until the matching numeric response `id` arrives.
-- Requests missing `id` on `initialize`, `session/new`, `session/prompt`, or malformed `session/cancel` notifications emit no reply frame per JSON-RPC 2.0.
+- Strict RFC 8259 whitespace (`0x20`, `0x09`, `0x0A`, `0x0D`) and leading UTF-8 BOM (`\u{FEFF}`) trimming across envelope, request, and response decoders (`strip_bom_trim`).
+- Malformed JSON syntax, invalid UTF-8, trailing bytes, or `> 64` nested containers return `-32700 ParseError` (`"id": null`).
+- Valid JSON non-objects, missing/wrong `jsonrpc`, missing/non-string `method`, non-`u64` IDs, and explicit `"id": null` requests (including `\uXXXX`-escaped keys) return `-32600 InvalidRequest`, preserving valid numeric request IDs when present.
+- Incoming JSON-RPC 2.0 response frames (`result` or `error` without `method`, regardless of numeric, null, or string `id`) are ignored so two peers never enter an error ping-pong loop.
+- Any single NDJSON frame exceeding 1 MiB terminates the stream loop with `AcpError.InvalidFrame` rather than buffering unbounded memory.
+- Stateful `AcpClient` (`recv_matching_response_line_buffered`) saves remaining unread buffer bytes on return or recoverable JSON-RPC error (clearing partial carry on invalid UTF-8 transport errors), replies `-32601` echoing numeric or string peer IDs on unsupported reverse Agent→Client requests without aborting the in-flight call, tracks up to 64 abandoned request IDs so late responses are skipped without desynchronizing subsequent calls, and surfaces `"id": null` remote JSON-RPC errors as `AcpError.Remote`.
 
 ## 3. WebAssembly C-ABI (`wasm_bridge.blood`)
 
-Build command:
+Release build command:
 
 ```sh
-blood build blood_acp_wasm.acp_dispatch --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm
+blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 
-Exported symbols (0 host imports):
+Exported symbols (`0` host imports):
 - `memory`: linear WASM memory (`--export-memory`)
 - `__wasm_call_ctors()`: run once immediately after instantiation
 - `blood_alloc(bytes: i32, align: i32) -> i32`: scratch allocator (`0` indicates allocation failure)
 - `blood_free(ptr: i32, bytes: i32)`: frees allocated buffers
 - `acp_dispatch(in_ptr: i32, in_len: i32, out_ptr: i32, out_cap: i32) -> i32`:
-  - Returns `>= 0`: number of UTF-8 NDJSON reply bytes written into `out_ptr` (`0` for notifications).
+  - Returns `>= 0`: number of UTF-8 NDJSON reply bytes written into `out_ptr` (`0` for notifications or ignored response frames).
   - Returns `< 0`: negative required buffer length (`-needed`); caller frees `out_ptr`, allocates `(-ret) + 64`, checks non-zero pointer, and retries.
   - Per Blood `v0.0.28` FFI rules, if any trap ever escapes a framed export, the JS host discards the instance and re-instantiates cleanly from the compiled `WebAssembly.Module`.

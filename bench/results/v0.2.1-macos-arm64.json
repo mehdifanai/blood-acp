@@ -1,0 +1,112 @@
+{
+  "schema": "blood_acp.bench_summary.v1",
+  "version": "0.2.1",
+  "note": "Apple Silicon macOS compiled-peer and WASM benchmark combining outputs from blood bench, node bench/compare_sdks.mjs, and node bench/bench_wasm.mjs docs/blood_acp.wasm 10000. TypeScript and Python SDK peers were skipped (optional npm/venv environments not installed on host).",
+  "captured_at": "2026-12-31T05:18:57Z",
+  "host": {
+    "cpu": "Apple M5 Pro",
+    "os": "darwin/arm64",
+    "macos_version": "27.2.1 (26B8132)",
+    "kernel": "Darwin 27.2.0 arm64",
+    "tier": "local-macbook-pro"
+  },
+  "compilers_and_runtimes": {
+    "blood": "blood 0.0.28 (#43475fb3, store vintage #b6a0044a) --release --opt 3 --lto full (0 unsafe, single-pass RFC 8259 byte validation + algebraic effects)",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22) (Homebrew) -C opt-level=3 -C lto=fat -C codegen-units=1 -C strip=symbols (stdlib key-value scanner)",
+    "cpp20": "Apple clang version 21.0.0 (clang-2100.5.3.3) -std=c++20 -O3 -flto (stdlib key-value scanner, Apple ld; no -fuse-ld=lld)",
+    "node": "Node.js v26.15.1 (darwin/arm64)"
+  },
+  "verification": {
+    "blood_check": "ok: check",
+    "blood_test_dev": "15/15 passed (0 failed, 0 skipped)",
+    "blood_test_release": "15/15 passed (0 failed, 0 skipped)",
+    "stdio_smoke_test": "passed (4 frames: initialize, session/new, session/update, session/prompt end_turn)",
+    "actionlint_ci_yml": "passed (0 issues)",
+    "macos_wasm_build": "requires wasm-ld (exit 1: 'brew install lld' or set BLOOD_WASM_LD; stock macOS does not ship wasm-ld); WASM benchmark ran prebuilt docs/blood_acp.wasm"
+  },
+  "convention": "> 1.00x = Blood faster, < 1.00x = Blood slower (cold start: rival_p50 / blood_p50; stdio throughput: blood_fps / rival_fps; p50 ratio: rival_p50 / blood_p50)",
+  "artifacts": {
+    "blood_wasm_brotli_bytes": 21569,
+    "blood_wasm_gzip_bytes": 26250,
+    "blood_wasm_raw_bytes": 83643,
+    "blood_wasm_host_imports": 0,
+    "blood_native_macho_bytes": 234589,
+    "rust_stdlib_macho_bytes": 319200,
+    "cpp20_stdlib_macho_bytes": 37536
+  },
+  "blood_bench_in_process": {
+    "name": "blood_acp.bench_dispatch_prompt",
+    "flags": "-O3",
+    "median_ns_per_iter": 118.7,
+    "p95_ns_per_iter": 120.8,
+    "mb_per_sec": 1188.4,
+    "peak_rss_mib": 2.0
+  },
+  "cold_start_to_first_initialize_15_runs": [
+    {
+      "target": "blood-acp (WASM in-process)",
+      "runs": 15,
+      "p50_ms": 0.15,
+      "mean_ms": 0.16,
+      "min_ms": 0.12,
+      "max_ms": 0.39,
+      "note": "compile + instantiate + first initialize dispatch in running Node v26.15.1 (no OS process spawn)"
+    },
+    {
+      "target": "C++20 Apple clang 21.0 (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.40,
+      "mean_ms": 1.49,
+      "min_ms": 1.12,
+      "max_ms": 2.99,
+      "blood_ratio": 0.91
+    },
+    {
+      "target": "blood-acp (Native 0.2.1, Blood 0.0.28)",
+      "runs": 15,
+      "p50_ms": 1.54,
+      "mean_ms": 1.56,
+      "min_ms": 1.21,
+      "max_ms": 2.88,
+      "blood_ratio": 1.00
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.78,
+      "mean_ms": 1.73,
+      "min_ms": 1.15,
+      "max_ms": 2.27,
+      "blood_ratio": 1.16
+    }
+  ],
+  "stdio_rtt_1000_frames": [
+    {
+      "target": "blood-acp (Native 0.2.1, Blood 0.0.28, single-pass RFC 8259 + algebraic effects)",
+      "iterations": 1000,
+      "session_new": { "frames_per_sec": 94450, "p50_us": 10.1, "p95_us": 17.3, "blood_ratio": 1.00, "blood_p50_ratio": 1.00 },
+      "session_prompt": { "frames_per_sec": 114878, "p50_us": 6.7, "p95_us": 14.0, "blood_ratio": 1.00, "blood_p50_ratio": 1.00 }
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO, stdlib key-value scanner)",
+      "iterations": 1000,
+      "session_new": { "frames_per_sec": 101552, "p50_us": 9.4, "p95_us": 13.3, "blood_ratio": 0.93, "blood_p50_ratio": 0.93 },
+      "session_prompt": { "frames_per_sec": 95652, "p50_us": 10.1, "p95_us": 13.1, "blood_ratio": 1.20, "blood_p50_ratio": 1.51 }
+    },
+    {
+      "target": "C++20 Apple clang 21.0 (-O3 LTO, stdlib key-value scanner)",
+      "iterations": 1000,
+      "session_new": { "frames_per_sec": 109417, "p50_us": 9.3, "p95_us": 11.9, "blood_ratio": 0.86, "blood_p50_ratio": 0.92 },
+      "session_prompt": { "frames_per_sec": 97453, "p50_us": 10.0, "p95_us": 12.9, "blood_ratio": 1.18, "blood_p50_ratio": 1.49 }
+    }
+  ],
+  "wasm_in_process_10000_frames": {
+    "compile_ms": 5.23,
+    "instantiate_ms": 0.64,
+    "session/cancel": { "iterations": 10000, "input_bytes": 82, "output_bytes": 0, "total_ms": 2.91, "frames_per_sec": 3432887, "mean_us": 0.29, "p50_us": 0.25, "p95_us": 0.33, "p99_us": 0.46 },
+    "malformed": { "iterations": 10000, "input_bytes": 19, "output_bytes": 110, "total_ms": 2.68, "frames_per_sec": 3729604, "mean_us": 0.27, "p50_us": 0.21, "p95_us": 0.25, "p99_us": 0.29 },
+    "session/new": { "iterations": 10000, "input_bytes": 98, "output_bytes": 64, "total_ms": 4.43, "frames_per_sec": 2256594, "mean_us": 0.44, "p50_us": 0.37, "p95_us": 0.46, "p99_us": 0.67 },
+    "session/prompt": { "iterations": 10000, "input_bytes": 146, "output_bytes": 265, "total_ms": 4.87, "frames_per_sec": 2054759, "mean_us": 0.49, "p50_us": 0.42, "p95_us": 0.50, "p99_us": 0.62 },
+    "initialize": { "iterations": 10000, "input_bytes": 217, "output_bytes": 215, "total_ms": 9.27, "frames_per_sec": 1078909, "mean_us": 0.93, "p50_us": 0.67, "p95_us": 1.17, "p99_us": 1.75 }
+  }
+}

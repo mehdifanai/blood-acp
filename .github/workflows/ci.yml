@@ -5,27 +5,124 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   blood-check-and-test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Install Blood v0.0.28
+        shell: bash
         run: |
-          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-x86_64-unknown-linux-gnu.tar.gz -o /tmp/blood.tar.gz || true
-          if [ -s /tmp/blood.tar.gz ]; then
-            mkdir -p "$HOME/.local/bin"
-            tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/bin" --strip-components=1 || tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/bin"
+          set -euo pipefail
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
+          if [ -x "$HOME/.blood/bin/blood" ]; then
+            echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          elif [ -x "$HOME/.local/bin/blood" ]; then
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           else
-            curl -fsSL https://blood-lang.org/install | sh
-            echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+            echo "blood binary not found after install.sh" >&2
+            exit 1
           fi
-      - name: Check and test
+      - name: Check, test, and build native echo agent
+        shell: bash
         run: |
-          if command -v blood >/dev/null 2>&1; then
-            blood check
-            blood test --engine vm
-          else
-            echo "::warning::Blood installer URL unavailable in runner; skipping live check."
-          fi
+          set -euo pipefail
+          blood --version
+          blood check
+          blood test
+          blood build --release --opt 3 --lto full -o bench/echo_agent_blood examples/echo_agent.blood
+          test -x bench/echo_agent_blood
+      - name: Smoke-test native NDJSON stdio echo agent
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'EOF'
+          import { spawn } from "node:child_process";
+          import readline from "node:readline";
+
+          const proc = spawn("./bench/echo_agent_blood", [], { stdio: ["pipe", "pipe", "pipe"] });
+          let stderr = "";
+          proc.stderr.on("data", (d) => { stderr += d.toString(); });
+          const rl = readline.createInterface({ input: proc.stdout });
+          const frames = [];
+          rl.on("line", (line) => {
+            if (line.trim()) frames.push(JSON.parse(line));
+          });
+
+          const timer = setTimeout(() => {
+            proc.kill();
+            console.error("stdio smoke test timed out; stderr:", stderr);
+            process.exit(1);
+          }, 15000);
+
+          const payload = [
+            {
+              jsonrpc: "2.0",
+              id: 1,
+              method: "initialize",
+              params: { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "ci", version: "1.0" } },
+            },
+            {
+              jsonrpc: "2.0",
+              id: 2,
+              method: "session/new",
+              params: { cwd: "/tmp/ci", mcpServers: [] },
+            },
+            {
+              jsonrpc: "2.0",
+              id: 3,
+              method: "session/prompt",
+              params: { sessionId: "sess_ci", prompt: [{ type: "text", text: "ci-smoke" }] },
+            },
+          ];
+          for (const msg of payload) proc.stdin.write(JSON.stringify(msg) + "\n");
+          proc.stdin.end();
+
+          const code = await new Promise((resolve, reject) => {
+            proc.on("error", reject);
+            proc.on("close", resolve);
+          });
+          clearTimeout(timer);
+          rl.close();
+
+          if (code !== 0) {
+            throw new Error(`echo_agent_blood exited with code ${code}: ${stderr}`);
+          }
+          const init = frames.find((f) => f.id === 1);
+          const sess = frames.find((f) => f.id === 2);
+          const update = frames.find((f) => f.method === "session/update");
+          const prompt = frames.find((f) => f.id === 3);
+
+          if (!init?.result || init.result.protocolVersion !== 1) {
+            throw new Error(`invalid initialize response: ${JSON.stringify(init)}`);
+          }
+          if (!sess?.result?.sessionId) {
+            throw new Error(`invalid session/new response: ${JSON.stringify(sess)}`);
+          }
+          if (!update?.params?.update?.content?.text?.includes("ci-smoke")) {
+            throw new Error(`missing session/update payload: ${JSON.stringify(update)}`);
+          }
+          if (prompt?.result?.stopReason !== "end_turn") {
+            throw new Error(`invalid session/prompt response: ${JSON.stringify(prompt)}`);
+          }
+          console.log(`stdio smoke test passed (${frames.length} frames)`);
+          EOF
+      - name: Benchmark WASM module
+        shell: bash
+        run: |
+          set -euo pipefail
+          node bench/bench_wasm.mjs docs/blood_acp.wasm 2000
