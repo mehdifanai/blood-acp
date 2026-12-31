@@ -1,0 +1,313 @@
+namespace blood_acp
+
+// ============================================================================
+// v0.9.0: Path-Jailed Host Filesystem & Terminal Policy Engine
+// ============================================================================
+
+@derive(Show)
+pub struct PathJail {
+    pub root: str,
+    pub max_read_bytes: u64,
+    pub max_write_bytes: u64,
+}
+
+pub fn default_path_jail(root: str) -> PathJail {
+    PathJail {
+        root: root.clone(),
+        max_read_bytes: 1048576,
+        max_write_bytes: 1048576,
+    }
+}
+
+priv fn has_control_or_nul(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 0x20 || b == 0x7F {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+/// Normalize a POSIX-style absolute path into canonical `/a/b/c` form without any `.` or `..` segments.
+/// Rejects NUL/control bytes, relative paths, Windows drive/UNC prefixes, and root escapes.
+pub fn normalize_posix_abs(raw: str) -> str fails { AcpError } {
+    if raw.is_empty() || has_control_or_nul(raw) {
+        fail .InvalidFrame { detail: "path must be non-empty without control or NUL characters" }
+    }
+    // Reject backslashes to prevent mixed-separator jail confusion across OSes
+    if raw.contains("\\") {
+        fail .InvalidFrame { detail: "backslashes are rejected in canonical POSIX jail paths" }
+    }
+    if raw.byte(0) != '/' {
+        fail .InvalidFrame { detail: "jail path must be an absolute POSIX path starting with /" }
+    }
+    let parts = raw.split("/")
+    let stack: Vec<str> = []
+    let i: u64 = 0
+    while i < parts.len() {
+        let seg = parts[i]
+        if seg.is_empty() || seg == "." {
+            i = i + 1
+            continue
+        }
+        if seg == ".." {
+            if stack.is_empty() {
+                fail .CapabilityDenied { capability: "PathJail", method: "path escapes root directory" }
+            }
+            let _ = try { stack.pop()? } catch { _ => "" }
+            i = i + 1
+            continue
+        }
+        stack.push(seg.clone())
+        i = i + 1
+    }
+    if stack.is_empty() {
+        return "/"
+    }
+    let joined = std.text.join(stack, "/")
+    "/${joined}"
+}
+
+/// Pure, zero-IO workspace path jail verification (works identically in native OS and 0-import WASM).
+/// Guarantees that the resolved canonical path equals `norm_root` or strictly resides under `norm_root/`,
+/// defeating `..` traversal, double-slash, dot-segment, NUL-byte, and sibling-prefix (`/workspace-evil`) attacks.
+pub fn resolve_jailed_path(root: str, candidate: str) -> str fails { AcpError } {
+    let norm_root = normalize_posix_abs(root)?
+    if norm_root == "/" {
+        fail .InvalidFrame { detail: "jail root must be a dedicated workspace directory, not /" }
+    }
+    if candidate.is_empty() || has_control_or_nul(candidate) {
+        fail .InvalidFrame { detail: "candidate path must be non-empty without control or NUL characters" }
+    }
+    if candidate.contains("\\") {
+        fail .CapabilityDenied { capability: "PathJail", method: "backslash separator rejected by PathJail" }
+    }
+    if candidate.byte(0) != '/' {
+        fail .InvalidFrame { detail: "candidate path must be absolute" }
+    }
+    // Check raw segments for `..` escape before collapsing past norm_root
+    let parts = candidate.split("/")
+    let stack: Vec<str> = []
+    let i: u64 = 0
+    while i < parts.len() {
+        let seg = parts[i]
+        if seg.is_empty() || seg == "." {
+            i = i + 1
+            continue
+        }
+        if seg == ".." {
+            if stack.is_empty() {
+                fail .CapabilityDenied { capability: "PathJail", method: "traversal escapes workspace root" }
+            }
+            let _ = try { stack.pop()? } catch { _ => "" }
+            i = i + 1
+            continue
+        }
+        stack.push(seg.clone())
+        i = i + 1
+    }
+    let resolved = if stack.is_empty() { "/" } else { "/${std.text.join(stack, "/")}" }
+    if resolved == norm_root {
+        return resolved
+    }
+    let prefix = "${norm_root}/"
+    if !resolved.starts_with(prefix) {
+        fail .CapabilityDenied { capability: "PathJail", method: "path outside workspace jail (${norm_root})" }
+    }
+    resolved
+}
+
+/// Real OS symlink-aware path jail check via `std.sys.Fs` (`std.path.resolve`) on top of lexical jail.
+pub fn resolve_jailed_path_os(root: str, candidate: str) -> str needs { std.sys.Fs } fails { AcpError } {
+    let lex = resolve_jailed_path(root, candidate)?
+    let norm_root = normalize_posix_abs(root)?
+    let real_root = try { std.path.resolve(norm_root)? } catch { _ => norm_root.clone() }
+    let target_exists = try { std.sys.Fs.exists(lex)? } catch { _ => false }
+    if target_exists {
+        let real_target = try { std.path.resolve(lex)? } catch {
+            _ => fail .CapabilityDenied { capability: "PathJail", method: "failed to resolve target path" }
+        }
+        let target_ok = real_target == real_root || real_target.starts_with("${real_root}/")
+        if !target_ok {
+            fail .CapabilityDenied { capability: "PathJail", method: "symlink target escapes workspace jail" }
+        }
+        return real_target
+    }
+    lex
+}
+
+/// Slice a text file according to ACP v1 1-based `line` and `limit` parameters.
+pub fn slice_text_lines(text: str, has_line: bool, line_1based: u64, has_limit: bool, limit: u64) -> str {
+    if !has_line && !has_limit {
+        return text.clone()
+    }
+    let all_lines = text.lines()
+    let start: u64 = if has_line && line_1based > 0 { line_1based - 1 } else { 0 }
+    if start >= all_lines.len() {
+        return ""
+    }
+    let end: u64 = if has_limit {
+        if start + limit < all_lines.len() { start + limit } else { all_lines.len() }
+    } else {
+        all_lines.len()
+    }
+    if end <= start {
+        return ""
+    }
+    let out_lines: Vec<str> = []
+    let idx = start
+    while idx < end {
+        out_lines.push(all_lines[idx].clone())
+        idx = idx + 1
+    }
+    let joined = std.text.join(out_lines, "\n")
+    "${joined}\n"
+}
+
+/// Real `std.sys.Fs`-backed jailed text reader (works with live OS disk AND `provide { std.sys.MemFs }`).
+pub fn read_text_file_jailed(jail: PathJail, params: FsReadTextFileParams) -> str needs { std.sys.Fs } fails { AcpError } {
+    let safe_path = resolve_jailed_path_os(jail.root, params.path)?
+    let content = try { std.sys.Fs.read_text(safe_path)? } catch {
+        _ => fail .InvalidFrame { detail: "unable to read file: ${safe_path}" }
+    }
+    if content.len() > jail.max_read_bytes {
+        fail .InvalidFrame { detail: "file exceeds PathJail max_read_bytes (${jail.max_read_bytes})" }
+    }
+    slice_text_lines(content, params.has_line, params.line, params.has_limit, params.limit)
+}
+
+/// Real `std.sys.Fs`-backed jailed text writer (works with live OS disk AND `provide { std.sys.MemFs }`).
+pub fn write_text_file_jailed(jail: PathJail, params: FsWriteTextFileParams) -> () needs { std.sys.Fs } fails { AcpError } {
+    if params.content.len() > jail.max_write_bytes {
+        fail .InvalidFrame { detail: "content exceeds PathJail max_write_bytes (${jail.max_write_bytes})" }
+    }
+    let safe_path = resolve_jailed_path_os(jail.root, params.path)?
+    let norm_root = normalize_posix_abs(jail.root)?
+    let _ = try { std.sys.Fs.make_dir_all(norm_root)? } catch { _ => () }
+    let parent_dir = try { std.path.parent_in(.Posix, safe_path)? } catch { _ => "" }
+    if !parent_dir.is_empty() && (parent_dir == norm_root || parent_dir.starts_with("${norm_root}/")) {
+        let _ = try { std.sys.Fs.make_dir_all(parent_dir)? } catch { _ => () }
+    }
+    try { std.sys.write_text(safe_path, params.content)? } catch {
+        _ => fail .InvalidFrame { detail: "unable to write file: ${safe_path}" }
+    }
+}
+
+@derive(Show)
+pub struct TerminalPolicy {
+    pub workspace_root: str,
+    pub allowed_commands: Vec<str>,
+    pub max_output_bytes: u64,
+    pub timeout_ms: u64,
+}
+
+pub fn default_terminal_policy(workspace_root: str) -> TerminalPolicy {
+    let cmds: Vec<str> = []
+    cmds.push("blood")
+    cmds.push("git")
+    cmds.push("node")
+    TerminalPolicy {
+        workspace_root: workspace_root.clone(),
+        allowed_commands: cmds,
+        max_output_bytes: 65536,
+        timeout_ms: 15000,
+    }
+}
+
+priv fn has_shell_metachars(s: str) -> bool {
+    s.contains(";") || s.contains("|") || s.contains("&") || s.contains("`") || s.contains("$") || s.contains("\n") || s.contains("\r")
+}
+
+/// Validate a `terminal/create` request against `TerminalPolicy` (command allowlist, shell-metachar guard, cwd jail).
+pub fn validate_terminal_policy(policy: TerminalPolicy, params: TerminalCreateParams) -> str fails { AcpError } {
+    if params.command.is_empty() || has_control_or_nul(params.command) || has_shell_metachars(params.command) {
+        fail .CapabilityDenied { capability: "TerminalPolicy", method: "command rejected by shell-safety guard" }
+    }
+    let allowed = false
+    let i: u64 = 0
+    while i < policy.allowed_commands.len() {
+        if policy.allowed_commands[i] == params.command {
+            allowed = true
+            break
+        }
+        i = i + 1
+    }
+    if !allowed {
+        fail .CapabilityDenied { capability: "TerminalPolicy", method: "command '${params.command}' not in allowlist" }
+    }
+    let safe_cwd = if params.cwd.is_empty() {
+        normalize_posix_abs(policy.workspace_root)?
+    } else {
+        resolve_jailed_path(policy.workspace_root, params.cwd)?
+    }
+    safe_cwd
+}
+
+/// Truncate terminal output strictly to `limit` bytes on a valid UTF-8 boundary, returning `(text, truncated)`.
+pub fn truncate_terminal_output(raw: str, limit: u64) -> (str, bool) {
+    if limit == 0 || raw.len() <= limit {
+        return (raw.clone(), false)
+    }
+    let cut = raw.floor_char_boundary(limit)
+    (raw[0..cut].clone(), true)
+}
+
+/// Encode a JSON result for the `acp_check_jail` WASM / CLI inspection tool.
+pub fn check_jail_json(input_json: str) -> str {
+    let trimmed = strip_bom_trim(input_json)
+    if trimmed.is_empty() {
+        return "{\"allowed\":false,\"code\":-32600,\"reason\":\"empty jail check input\"}\n"
+    }
+    let buf = std.bytes.of_str(trimmed)
+    let ok_obj = try {
+        ensure_valid_json_object(buf.view_of())?
+        true
+    } catch {
+        _ => false
+    }
+    if !ok_obj {
+        return "{\"allowed\":false,\"code\":-32700,\"reason\":\"malformed JSON object\"}\n"
+    }
+    let root_c = std.json.Cursor.new(buf.view_of())
+    let ws = try { root_c.field("root")?.as_str()? } catch {
+        _ => return "{\"allowed\":false,\"code\":-32602,\"reason\":\"missing string field: root\"}\n"
+    }
+    let cand = try { root_c.field("path")?.as_str()? } catch {
+        _ => return "{\"allowed\":false,\"code\":-32602,\"reason\":\"missing string field: path\"}\n"
+    }
+    let w = std.json.Writer.new()
+    try {
+        let resolved = resolve_jailed_path(ws, cand)?
+        w.object(|mut obj| {
+            obj.field_bool("allowed", true)
+            obj.field_str("resolved", resolved.clone())
+        })
+    } catch {
+        AcpError.CapabilityDenied { capability: _, method } => {
+            w.object(|mut obj| {
+                obj.field_bool("allowed", false)
+                obj.field_i64("code", -32601)
+                obj.field_str("reason", method.clone())
+            })
+        }
+        AcpError.InvalidFrame { detail } => {
+            w.object(|mut obj| {
+                obj.field_bool("allowed", false)
+                obj.field_i64("code", -32602)
+                obj.field_str("reason", detail.clone())
+            })
+        }
+        _ => {
+            w.object(|mut obj| {
+                obj.field_bool("allowed", false)
+                obj.field_i64("code", -32603)
+                obj.field_str("reason", "unexpected jail check error")
+            })
+        }
+    }
+    w.newline()
+    w.finish()
+}

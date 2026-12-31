@@ -1,0 +1,369 @@
+namespace blood_acp
+
+// ============================================================================
+// v0.9.0: ACP v1 Stateful Session Store, Modes & Permission Approval Protocol
+// ============================================================================
+
+@derive(Show)
+pub struct SetModeParams {
+    pub session_id: str,
+    pub mode_id: str,
+}
+
+@derive(Copy, Show)
+pub enum PermissionOptionKind {
+    AllowOnce,
+    AllowAlways,
+    RejectOnce,
+    RejectAlways,
+}
+
+pub fn permission_kind_wire(k: PermissionOptionKind) -> str {
+    match k {
+        .AllowOnce => "allow_once"
+        .AllowAlways => "allow_always"
+        .RejectOnce => "reject_once"
+        .RejectAlways => "reject_always"
+    }
+}
+
+@derive(Show)
+pub struct PermissionOption {
+    pub option_id: str,
+    pub name: str,
+    pub kind: PermissionOptionKind,
+}
+
+@derive(Show)
+pub enum PermissionOutcome {
+    Selected { option_id: str },
+    Cancelled,
+}
+
+/// Compile-time algebraic effect for ACP v1 `authenticate`.
+pub service AuthCap {
+    fn authenticate(method_id: str) -> () fails { AcpError }
+}
+
+pub layer DeniedAuthCap: AuthCap {
+    fn authenticate(method_id: str) -> () fails { AcpError } {
+        fail .CapabilityDenied { capability: "AuthCap", method: "authenticate(${method_id})" }
+    }
+}
+
+pub layer TokenAuthCap: AuthCap {
+    fn authenticate(method_id: str) -> () fails { AcpError } {
+        if method_id != "token" {
+            fail .InvalidFrame { detail: "unsupported auth method: ${method_id}" }
+        }
+        ()
+    }
+}
+
+/// Compile-time algebraic effect for ACP v1 `session/request_permission` HITL approvals.
+pub service PermissionCap {
+    fn request_permission(session_id: str, tool_call_id: str, title: str, options: Vec<PermissionOption>) -> PermissionOutcome fails { AcpError }
+}
+
+pub layer AutoDenyPermissionCap: PermissionCap {
+    fn request_permission(_session_id: str, _tool_call_id: str, _title: str, _options: Vec<PermissionOption>) -> PermissionOutcome fails { AcpError } {
+        .Cancelled
+    }
+}
+
+pub layer AllowOncePermissionCap: PermissionCap {
+    fn request_permission(_session_id: str, _tool_call_id: str, _title: str, options: Vec<PermissionOption>) -> PermissionOutcome fails { AcpError } {
+        let i: u64 = 0
+        while i < options.len() {
+            match options[i].kind {
+                .AllowOnce => return .Selected { option_id: options[i].option_id.clone() }
+                _ => {}
+            }
+            i = i + 1
+        }
+        .Cancelled
+    }
+}
+
+/// Decode ACP v1 `session/set_mode` request (supports u64 and string RequestId).
+pub fn decode_set_mode_request(line: str) -> (DecodedEnvelope, SetModeParams) fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let buf = std.bytes.of_str(trimmed)
+    ensure_valid_json_object(buf.view_of())?
+    let root = std.json.Cursor.new(buf.view_of())
+    let env = parse_envelope_from_cursor(root, buf.view_of())?
+    if !has_request_id(env.request_id) {
+        fail .InvalidFrame { detail: "session/set_mode requires a u64 or string id" }
+    }
+    if env.method != "session/set_mode" {
+        fail .MethodMismatch { expected: "session/set_mode", got: env.method }
+    }
+    let p = try { root.field("params")? } catch { _ => fail .BadJson { detail: "missing or invalid params object" } }
+    let session_id = try { p.field("sessionId")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid sessionId (str)" }
+    }
+    let mode_id = try { p.field("modeId")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid modeId (str)" }
+    }
+    if session_id.is_empty() || mode_id.is_empty() {
+        fail .InvalidFrame { detail: "session/set_mode requires non-empty sessionId and modeId" }
+    }
+    (env, SetModeParams { session_id, mode_id })
+}
+
+/// Encode ACP v1 `session/update` (`current_mode_update`) notification.
+pub fn encode_current_mode_update(session_id: str, mode_id: str) -> str {
+    let w = std.json.Writer.new()
+    w.object(|mut obj| {
+        obj.field_str("jsonrpc", "2.0")
+        obj.field_str("method", "session/update")
+        obj.field_object("params", |mut p| {
+            p.field_str("sessionId", session_id.clone())
+            p.field_object("update", |mut u| {
+                u.field_str("sessionUpdate", "current_mode_update")
+                u.field_str("currentModeId", mode_id.clone())
+            })
+        })
+    })
+    w.newline()
+    w.finish()
+}
+
+/// Encode ACP v1 `session/request_permission` Agent->Client request.
+pub fn encode_request_permission_request(id: RequestId, session_id: str, tool_call_id: str, title: str, options: Vec<PermissionOption>) -> str fails { AcpError } {
+    let w = std.json.Writer.new()
+    match id {
+        .None => fail .InvalidFrame { detail: "session/request_permission requires a RequestId" }
+        .Num(v) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_u64("id", v)
+                obj.field_str("method", "session/request_permission")
+                obj.field_object("params", |mut p| {
+                    p.field_str("sessionId", session_id.clone())
+                    p.field_object("toolCall", |mut tc| {
+                        tc.field_str("toolCallId", tool_call_id.clone())
+                        tc.field_str("title", title.clone())
+                    })
+                    p.field_array("options", |mut arr| {
+                        let i: u64 = 0
+                        while i < options.len() {
+                            let opt = options[i]
+                            arr.object(|mut o| {
+                                o.field_str("optionId", opt.option_id.clone())
+                                o.field_str("name", opt.name.clone())
+                                o.field_str("kind", permission_kind_wire(opt.kind))
+                            })
+                            i = i + 1
+                        }
+                    })
+                })
+            })
+        }
+        .Str(s) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_str("id", s)
+                obj.field_str("method", "session/request_permission")
+                obj.field_object("params", |mut p| {
+                    p.field_str("sessionId", session_id.clone())
+                    p.field_object("toolCall", |mut tc| {
+                        tc.field_str("toolCallId", tool_call_id.clone())
+                        tc.field_str("title", title.clone())
+                    })
+                    p.field_array("options", |mut arr| {
+                        let i: u64 = 0
+                        while i < options.len() {
+                            let opt = options[i]
+                            arr.object(|mut o| {
+                                o.field_str("optionId", opt.option_id.clone())
+                                o.field_str("name", opt.name.clone())
+                                o.field_str("kind", permission_kind_wire(opt.kind))
+                            })
+                            i = i + 1
+                        }
+                    })
+                })
+            })
+        }
+    }
+    w.newline()
+    w.finish()
+}
+
+/// Encode ACP v1 `session/request_permission` response (`outcome: { outcome: "selected", optionId } | { outcome: "cancelled" }`).
+pub fn encode_permission_outcome_result_id(id: RequestId, outcome: PermissionOutcome) -> str fails { AcpError } {
+    let w = std.json.Writer.new()
+    match id {
+        .None => fail .InvalidFrame { detail: "cannot encode permission result for notification" }
+        .Num(v) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_u64("id", v)
+                obj.field_object("result", |mut r| {
+                    r.field_object("outcome", |mut oc| {
+                        match outcome {
+                            .Selected { option_id } => {
+                                oc.field_str("outcome", "selected")
+                                oc.field_str("optionId", option_id.clone())
+                            }
+                            .Cancelled => {
+                                oc.field_str("outcome", "cancelled")
+                            }
+                        }
+                    })
+                })
+            })
+        }
+        .Str(s) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_str("id", s)
+                obj.field_object("result", |mut r| {
+                    r.field_object("outcome", |mut oc| {
+                        match outcome {
+                            .Selected { option_id } => {
+                                oc.field_str("outcome", "selected")
+                                oc.field_str("optionId", option_id.clone())
+                            }
+                            .Cancelled => {
+                                oc.field_str("outcome", "cancelled")
+                            }
+                        }
+                    })
+                })
+            })
+        }
+    }
+    w.newline()
+    w.finish()
+}
+
+/// Decode ACP v1 `session/request_permission` response into `PermissionOutcome`.
+pub fn decode_permission_outcome_response(line: str) -> PermissionOutcome fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let buf = std.bytes.of_str(trimmed)
+    ensure_valid_json_object(buf.view_of())?
+    let root = std.json.Cursor.new(buf.view_of())
+    let res = try { root.field("result")? } catch { _ => fail .BadJson { detail: "missing result object" } }
+    let oc = try { res.field("outcome")? } catch { _ => fail .BadJson { detail: "missing outcome object" } }
+    let kind = try { oc.field("outcome")?.as_str()? } catch { _ => fail .BadJson { detail: "missing outcome.outcome string" } }
+    if kind == "cancelled" {
+        return .Cancelled
+    }
+    if kind == "selected" {
+        let oid = try { oc.field("optionId")?.as_str()? } catch { _ => fail .BadJson { detail: "selected outcome requires optionId" } }
+        if oid.is_empty() {
+            fail .InvalidFrame { detail: "optionId must be non-empty" }
+        }
+        return .Selected { option_id: oid }
+    }
+    fail .InvalidFrame { detail: "unknown permission outcome: ${kind}" }
+}
+
+@derive(Show)
+pub struct SessionTurn {
+    pub user_text: str,
+    pub agent_text: str,
+}
+
+@derive(Show)
+pub struct SessionRecord {
+    pub session_id: str,
+    pub cwd: str,
+    pub mode_id: str,
+    pub history: Vec<SessionTurn>,
+}
+
+pub struct SessionStore {
+    pub next_seq: u64,
+    pub sessions: Vec<SessionRecord>,
+}
+
+pub fn new_session_store() -> SessionStore {
+    SessionStore { next_seq: 1, sessions: [] }
+}
+
+pub fn is_supported_mode(mode_id: str) -> bool {
+    mode_id == "default" || mode_id == "architect" || mode_id == "code" || mode_id == "ask"
+}
+
+pub fn session_store_create(mut store: SessionStore, cwd: str) -> str fails { AcpError } {
+    if !is_abs_path_str(cwd) {
+        fail .InvalidFrame { detail: "session/new cwd must be absolute" }
+    }
+    let sid = "sess_blood_${store.next_seq}"
+    store.next_seq = store.next_seq + 1
+    store.sessions.push(SessionRecord {
+        session_id: sid.clone(),
+        cwd: cwd.clone(),
+        mode_id: "default",
+        history: [],
+    })
+    sid
+}
+
+pub fn session_store_record_turn(mut store: SessionStore, session_id: str, user_text: str, agent_text: str) -> () fails { AcpError } {
+    let i: u64 = 0
+    while i < store.sessions.len() {
+        if store.sessions[i].session_id == session_id {
+            store.sessions[i].history.push(SessionTurn {
+                user_text: user_text.clone(),
+                agent_text: agent_text.clone(),
+            })
+            return ()
+        }
+        i = i + 1
+    }
+    fail .InvalidFrame { detail: "session not found: ${session_id}" }
+}
+
+pub fn session_store_set_mode(mut store: SessionStore, session_id: str, mode_id: str) -> str fails { AcpError } {
+    if !is_supported_mode(mode_id) {
+        fail .InvalidFrame { detail: "unsupported modeId: ${mode_id} (expected default|architect|code|ask)" }
+    }
+    let i: u64 = 0
+    while i < store.sessions.len() {
+        if store.sessions[i].session_id == session_id {
+            store.sessions[i].mode_id = mode_id.clone()
+            return encode_current_mode_update(session_id, mode_id)
+        }
+        i = i + 1
+    }
+    fail .InvalidFrame { detail: "session not found: ${session_id}" }
+}
+
+/// Replay a stored session's history as ACP v1 `session/update` notifications followed by an empty `session/load` reply.
+pub fn session_store_load_ndjson(store: SessionStore, req_id: RequestId, session_id: str) -> str fails { AcpError } {
+    let i: u64 = 0
+    while i < store.sessions.len() {
+        if store.sessions[i].session_id == session_id {
+            let out = std.bytes.Bytes.new()
+            let hist = store.sessions[i].history
+            let j: u64 = 0
+            while j < hist.len() {
+                out.push_str(encode_session_update(SessionUpdateParams {
+                    session_id: session_id.clone(),
+                    kind: .UserMessageChunk,
+                    text: hist[j].user_text.clone(),
+                }))
+                out.push_str(encode_session_update(SessionUpdateParams {
+                    session_id: session_id.clone(),
+                    kind: .AgentMessageChunk,
+                    text: hist[j].agent_text.clone(),
+                }))
+                j = j + 1
+            }
+            out.push_str(encode_empty_result_id(req_id)?)
+            return out.into_str_lossy()
+        }
+        i = i + 1
+    }
+    encode_session_not_found_id(req_id, session_id, "session not found: ${session_id}")?
+}

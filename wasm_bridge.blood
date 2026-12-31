@@ -21,8 +21,8 @@ pub fn acp_dispatch(input: [u8], mut out: [u8]) -> i32 {
 /// Capability-sandboxed WASM C-ABI dispatch entrypoint.
 /// `caps_mask` bitmask: bit 0 = FsReadCap (1), bit 1 = FsWriteCap (2), bit 2 = TerminalCap (4).
 /// Inspects the envelope first to route reverse `fs/*` and `terminal/*` callbacks through Blood
-/// `provide { ... }` effect layers, forwarding standard frames to `write_agent_reply_bytes`
-/// (use `acp_dispatch` for the zero-alloc fused hot path).
+/// `provide { ... }` effect layers (with `/workspace` PathJail enforcement), forwarding standard frames
+/// to `write_agent_reply_bytes` (use `acp_dispatch` for the zero-alloc fused hot path).
 @export("acp_dispatch_sandbox")
 pub fn acp_dispatch_sandbox(input: [u8], caps_mask: i32, mut out: [u8]) -> i32 {
     let mask: u32 = if caps_mask < 0 { 0u32 } else { caps_mask.to_u32() }
@@ -34,6 +34,30 @@ pub fn acp_dispatch_sandbox(input: [u8], caps_mask: i32, mut out: [u8]) -> i32 {
     }
     if n > 0 {
         let _ = std.slice.copy_bytes(mut out, out_buf.view_of())
+    }
+    n.to_i32()
+}
+
+/// Pure-Blood PathJail inspector export (`0` host imports).
+/// Input JSON: `{"root":"/workspace","path":"/workspace/../../etc/passwd"}`
+/// Output JSON: `{"allowed":true,"resolved":"..."}` or `{"allowed":false,"code":-32601|-32602,"reason":"..."}`.
+@export("acp_check_jail")
+pub fn acp_check_jail(input: [u8], mut out: [u8]) -> i32 {
+    let txt = try { std.text.from_utf8_slice(input)? } catch {
+        _ => ""
+    }
+    let reply = if txt.is_empty() && input.len() > 0 {
+        "{\"allowed\":false,\"code\":-32700,\"reason\":\"invalid UTF-8 input\"}\n"
+    } else {
+        blood_acp.check_jail_json(txt)
+    }
+    let bytes = std.bytes.of_str(reply)
+    let n = bytes.len()
+    if n > out.len() {
+        return -(n.to_i32())
+    }
+    if n > 0 {
+        let _ = std.slice.copy_bytes(mut out, bytes.view_of())
     }
     n.to_i32()
 }

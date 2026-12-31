@@ -1,7 +1,7 @@
 namespace blood_acp
 
 pub const PROTOCOL_VERSION: u64 = 1
-pub const SERVER_VERSION: str = "0.4.0"
+pub const SERVER_VERSION: str = "0.9.0"
 
 @derive(Copy, Show)
 pub enum RpcErrorCode {
@@ -4796,10 +4796,10 @@ test "escaped unicode method and params, u64::MAX vs overflow id, trailing promp
     assert a1 == a0
 }
 
-test "v0.4.0 SERVER_VERSION, duplicate keys, lone surrogates, fused params precedence, and zero-alloc invariants" {
-    assert SERVER_VERSION == "0.4.0"
+test "v0.9.0 SERVER_VERSION, duplicate keys, lone surrogates, fused params precedence, and zero-alloc invariants" {
+    assert SERVER_VERSION == "0.9.0"
     let init_wasm = dispatch_ndjson("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}\n")
-    assert init_wasm.contains("\"version\":\"0.4.0\"")
+    assert init_wasm.contains("\"version\":\"0.9.0\"")
     assert init_wasm.contains("\"loadSession\":false")
     assert init_wasm.contains("\"authMethods\":[]")
 
@@ -5356,23 +5356,28 @@ pub layer DeniedTerminalCap: TerminalCap {
     }
 }
 
-/// Deterministic in-memory mock layer for sandboxed `fs/read_text_file` demos and tests (zero host I/O).
+/// Deterministic in-memory mock layer for sandboxed `fs/read_text_file` demos and tests (zero host I/O, PathJail enforced at `/workspace`).
 pub layer SandboxMockFsReadCap: FsReadCap {
     fn read_text_file(params: FsReadTextFileParams) -> str fails { AcpError } {
-        "// sandbox(blood-acp) read_text_file: ${params.path} (session ${params.session_id})\n"
+        let safe = resolve_jailed_path("/workspace", params.path)?
+        "// sandbox(blood-acp) read_text_file: ${safe} (session ${params.session_id})\n"
     }
 }
 
-/// Deterministic in-memory mock layer for sandboxed `fs/write_text_file` demos and tests (zero host I/O).
+/// Deterministic in-memory mock layer for sandboxed `fs/write_text_file` demos and tests (zero host I/O, PathJail enforced at `/workspace`).
 pub layer SandboxMockFsWriteCap: FsWriteCap {
-    fn write_text_file(_params: FsWriteTextFileParams) -> () fails { AcpError } {
+    fn write_text_file(params: FsWriteTextFileParams) -> () fails { AcpError } {
+        let _ = resolve_jailed_path("/workspace", params.path)?
         ()
     }
 }
 
-/// Deterministic in-memory mock layer for sandboxed `terminal/*` demos and tests (zero host exec).
+/// Deterministic in-memory mock layer for sandboxed `terminal/*` demos and tests (zero host exec, PathJail enforced at `/workspace`).
 pub layer SandboxMockTerminalCap: TerminalCap {
-    fn create_terminal(_params: TerminalCreateParams) -> str fails { AcpError } {
+    fn create_terminal(params: TerminalCreateParams) -> str fails { AcpError } {
+        if !params.cwd.is_empty() {
+            let _ = resolve_jailed_path("/workspace", params.cwd)?
+        }
         "term_blood_01"
     }
     fn terminal_output(params: TerminalRefParams) -> TerminalOutputResult fails { AcpError } {

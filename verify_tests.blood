@@ -1,0 +1,261 @@
+namespace blood_acp
+
+// ============================================================================
+// v0.9.0: Formal pkg/verify Property Proofs & Real MemFs/Session Tests
+// ============================================================================
+
+test "v0.9.0 pkg/verify: PathJail never escapes workspace root across randomized traversal attacks" {
+    let root = "/workspace/project"
+    let segments: Vec<str> = []
+    segments.push("..")
+    segments.push(".")
+    segments.push("src")
+    segments.push("lib.blood")
+    segments.push("workspace")
+    segments.push("project-evil")
+    segments.push("etc")
+    segments.push("passwd")
+    segments.push("")
+    segments.push("a\\b")
+
+    verify.property(seed: 901, trials: 350) { mut t =>
+        let depth = t.uint_span(1, 6)
+        let candidate = if t.pick(5) == 0 {
+            "/workspace/project-evil/secret.txt"
+        } else {
+            let built = "/workspace/project"
+            let k: u64 = 0
+            while k < depth {
+                let idx = t.pick(segments.len())
+                let seg = segments[idx]
+                built = "${built}/${seg}"
+                k = k + 1
+            }
+            built
+        }
+        try {
+            let resolved = resolve_jailed_path(root, candidate)?
+            // Security invariant: any accepted path MUST equal root or strictly start with `root/`
+            // and contain zero `..` or backslash separators.
+            let inside = resolved == root || resolved.starts_with("${root}/")
+            inside && !resolved.contains("..") && !resolved.contains("\\")
+        } catch {
+            _ => true
+        }
+    }
+}
+
+test "v0.9.0 pkg/verify: capability sandbox fails closed for every ungranted bit across randomized masks" {
+    let frames: Vec<str> = []
+    frames.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"fs/read_text_file\",\"params\":{\"sessionId\":\"s1\",\"path\":\"/workspace/lib.blood\"}}")
+    frames.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"fs/write_text_file\",\"params\":{\"sessionId\":\"s1\",\"path\":\"/workspace/out.txt\",\"content\":\"ok\"}}")
+    frames.push("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"terminal/create\",\"params\":{\"sessionId\":\"s1\",\"command\":\"blood\",\"args\":[\"test\"],\"cwd\":\"/workspace\"}}")
+    frames.push("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"terminal/output\",\"params\":{\"sessionId\":\"s1\",\"terminalId\":\"term_blood_01\"}}")
+    frames.push("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"terminal/wait_for_exit\",\"params\":{\"sessionId\":\"s1\",\"terminalId\":\"term_blood_01\"}}")
+    frames.push("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"terminal/kill\",\"params\":{\"sessionId\":\"s1\",\"terminalId\":\"term_blood_01\"}}")
+    frames.push("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"terminal/release\",\"params\":{\"sessionId\":\"s1\",\"terminalId\":\"term_blood_01\"}}")
+
+    let req_bits: Vec<u32> = []
+    req_bits.push(CAP_FS_READ)
+    req_bits.push(CAP_FS_WRITE)
+    req_bits.push(CAP_TERMINAL)
+    req_bits.push(CAP_TERMINAL)
+    req_bits.push(CAP_TERMINAL)
+    req_bits.push(CAP_TERMINAL)
+    req_bits.push(CAP_TERMINAL)
+
+    verify.property(seed: 902, trials: 250) { mut t =>
+        let mask = t.uint_span(0, 15).to_u32()
+        let idx = t.pick(frames.len())
+        let need_bit = req_bits[idx]
+        let out = std.bytes.Bytes.new()
+        dispatch_sandboxed_ndjson_bytes(frames[idx], mask, mut out)
+        let s = out.into_str_lossy()
+        if (mask & need_bit) == 0 {
+            s.contains("-32601") && s.contains("capability denied")
+        } else {
+            s.contains("\"result\":") && !s.contains("\"error\":")
+        }
+    }
+}
+
+test "v0.9.0 pkg/verify: truncate_terminal_output preserves UTF-8 boundaries and exact length cap" {
+    verify.property(seed: 903, trials: 200) { mut t =>
+        let n = t.uint_span(0, 40)
+        let lim = t.uint_span(1, 30)
+        let text = ""
+        let i: u64 = 0
+        while i < n {
+            if t.pick(3) == 0 {
+                text.push("é")
+            } else {
+                text.push("a")
+            }
+            i = i + 1
+        }
+        let (cut, trunc) = truncate_terminal_output(text, lim)
+        let expected_trunc = text.len() > lim
+        cut.len() <= lim && trunc == expected_trunc
+    }
+}
+
+test "v0.9.0 MemFs real jailed read_text_file (line/limit) & write_text_file + traversal rejection" {
+    provide { std.sys.MemFs } {
+        let jail = PathJail {
+            root: "/workspace",
+            max_read_bytes: 1024,
+            max_write_bytes: 64,
+        }
+        // Write inside jail succeeds
+        write_text_file_jailed(jail, FsWriteTextFileParams {
+            session_id: "s1",
+            path: "/workspace/notes.txt",
+            content: "line1\nline2\nline3\nline4\n",
+        })?
+
+        // Ranged read (1-based line 2, limit 2) returns exactly line2 + line3
+        let sliced = read_text_file_jailed(jail, FsReadTextFileParams {
+            session_id: "s1",
+            path: "/workspace/notes.txt",
+            has_line: true,
+            line: 2,
+            has_limit: true,
+            limit: 2,
+        })?
+        assert sliced == "line2\nline3\n"
+
+        // Traversal escape rejected fail-closed
+        let escaped = try {
+            let _ = read_text_file_jailed(jail, FsReadTextFileParams {
+                session_id: "s1",
+                path: "/workspace/../../etc/passwd",
+                has_line: false,
+                line: 0,
+                has_limit: false,
+                limit: 0,
+            })?
+            false
+        } catch {
+            AcpError.CapabilityDenied { capability, method: _ } => capability == "PathJail"
+            _ => false
+        }
+        assert escaped
+
+        // Oversized write rejected
+        let too_big = try {
+            write_text_file_jailed(jail, FsWriteTextFileParams {
+                session_id: "s1",
+                path: "/workspace/big.txt",
+                content: "0123456789012345678901234567890123456789012345678901234567890123456789",
+            })?
+            false
+        } catch {
+            AcpError.InvalidFrame { detail } => detail.contains("max_write_bytes")
+            _ => false
+        }
+        assert too_big
+    }
+}
+
+test "v0.9.0 TerminalPolicy allowlist, shell-metachar rejection, and check_jail_json" {
+    let pol = default_terminal_policy("/workspace")
+    let ok_cwd = validate_terminal_policy(pol, TerminalCreateParams {
+        session_id: "s1",
+        command: "blood",
+        args: [],
+        cwd: "/workspace/sub",
+        env: [],
+        has_output_byte_limit: false,
+        output_byte_limit: 0,
+    })?
+    assert ok_cwd == "/workspace/sub"
+
+    let bad_cmd = try {
+        let _ = validate_terminal_policy(pol, TerminalCreateParams {
+            session_id: "s1",
+            command: "rm",
+            args: [],
+            cwd: "/workspace",
+            env: [],
+            has_output_byte_limit: false,
+            output_byte_limit: 0,
+        })?
+        false
+    } catch {
+        AcpError.CapabilityDenied { capability, method: _ } => capability == "TerminalPolicy"
+        _ => false
+    }
+    assert bad_cmd
+
+    let j_ok = check_jail_json("{\"root\":\"/workspace\",\"path\":\"/workspace/src/lib.blood\"}")
+    assert j_ok.contains("\"allowed\":true") && j_ok.contains("\"/workspace/src/lib.blood\"")
+    let j_deny = check_jail_json("{\"root\":\"/workspace\",\"path\":\"/workspace-evil/secret\"}")
+    assert j_deny.contains("\"allowed\":false") && j_deny.contains("-32601")
+    let j_trav = check_jail_json("{\"root\":\"/workspace\",\"path\":\"/workspace/../../etc/passwd\"}")
+    assert j_trav.contains("\"allowed\":false") && j_trav.contains("-32601")
+}
+
+test "v0.9.0 SessionStore load replay, session/set_mode, AuthCap, and PermissionCap HITL" {
+    let store = new_session_store()
+    let sid = session_store_create(mut store, "/workspace")?
+    assert sid == "sess_blood_1"
+    session_store_record_turn(mut store, sid, "explain effects", "Blood tracks effects via needs { ... }")?
+
+    let mode_notif = session_store_set_mode(mut store, sid, "architect")?
+    assert mode_notif.contains("\"sessionUpdate\":\"current_mode_update\"") && mode_notif.contains("\"currentModeId\":\"architect\"")
+
+    let replay = session_store_load_ndjson(store, .Str("load-1"), sid)?
+    assert replay.contains("\"sessionUpdate\":\"user_message_chunk\"")
+    assert replay.contains("\"sessionUpdate\":\"agent_message_chunk\"")
+    assert replay.contains("\"id\":\"load-1\",\"result\":{}")
+
+    let missing = session_store_load_ndjson(store, .Num(99), "sess_missing")?
+    assert missing.contains("-32002") && missing.contains("sess_missing")
+
+    let (env_m, mp) = decode_set_mode_request("{\"jsonrpc\":\"2.0\",\"id\":\"m-1\",\"method\":\"session/set_mode\",\"params\":{\"sessionId\":\"sess_blood_1\",\"modeId\":\"code\"}}")?
+    assert env_m.method == "session/set_mode" && mp.mode_id == "code"
+
+    // AuthCap: TokenAuthCap allows "token", DeniedAuthCap fails closed
+    provide { TokenAuthCap } {
+        AuthCap.authenticate("token")?
+    }
+    let auth_denied = provide { DeniedAuthCap } {
+        try {
+            AuthCap.authenticate("token")?
+            false
+        } catch {
+            AcpError.CapabilityDenied { capability, method: _ } => capability == "AuthCap"
+            _ => false
+        }
+    }
+    assert auth_denied
+
+    // PermissionCap: encode/decode round-trip + AllowOnce vs AutoDeny layers
+    let opts: Vec<PermissionOption> = []
+    opts.push(PermissionOption { option_id: "opt_allow", name: "Allow once", kind: .AllowOnce })
+    opts.push(PermissionOption { option_id: "opt_deny", name: "Reject once", kind: .RejectOnce })
+    let perm_req = encode_request_permission_request(.Str("perm-1"), sid, "tc_1", "Run blood test", opts)?
+    assert perm_req.contains("\"method\":\"session/request_permission\"") && perm_req.contains("\"kind\":\"allow_once\"")
+
+    let outcome_allow = provide { AllowOncePermissionCap } {
+        PermissionCap.request_permission(sid, "tc_1", "Run blood test", opts)?
+    }
+    let res_allow = encode_permission_outcome_result_id(.Str("perm-1"), outcome_allow)?
+    let dec_allow = decode_permission_outcome_response(res_allow)?
+    let is_sel = match dec_allow {
+        .Selected { option_id } => option_id == "opt_allow"
+        .Cancelled => false
+    }
+    assert is_sel
+
+    let outcome_deny = provide { AutoDenyPermissionCap } {
+        PermissionCap.request_permission(sid, "tc_1", "Run blood test", opts)?
+    }
+    let res_deny = encode_permission_outcome_result_id(.Num(7), outcome_deny)?
+    let dec_deny = decode_permission_outcome_response(res_deny)?
+    let is_cancel = match dec_deny {
+        .Cancelled => true
+        _ => false
+    }
+    assert is_cancel
+}

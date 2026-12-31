@@ -6,12 +6,12 @@
   <img src="docs/assets/logo-dark.svg" alt="blood-acp" width="380" />
 </picture>
 
-A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — fused single-pass RFC 8259 framing, compile-time algebraic-effect capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`), drop-in Zed &amp; Neovim (`codecompanion.nvim`) stdio configs, and a `0`-import standalone WebAssembly build.
+A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK (`v0.9.0` pre-1.0) — fused single-pass RFC 8259 framing (`78.2 ns/iter`), `PathJail` workspace enforcement (`std.sys.Fs` + `MemFs`), compile-time algebraic-effect capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`, `AuthCap`, `PermissionCap`), `SessionStore` history replay, `pkg/verify` property proofs, Zed &amp; Neovim (`codecompanion.nvim`) configs, and a `0`-import 3-export standalone WebAssembly build.
 
-[Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Effect Sandboxing](#why-blood-compile-time-effect-capability-sandboxing--transport-swapping) · [Editor Setup](examples/editors/README.md) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
+[Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Effect Sandboxing &amp; PathJail](#why-blood-compile-time-effect-capability-sandboxing--transport-swapping) · [Editor Setup](examples/editors/README.md) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
 
 <p>
-  <a href="https://github.com/mehdifanai/blood-acp/releases"><img src="https://img.shields.io/badge/Release-v0.4.0-dc1f3a" alt="Release v0.4.0" /></a>
+  <a href="https://github.com/mehdifanai/blood-acp/releases"><img src="https://img.shields.io/badge/Release-v0.9.0-dc1f3a" alt="Release v0.9.0" /></a>
   <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.28-dc1f3a" alt="Blood 0.0.28" /></a>
   <a href="https://github.com/mehdifanai/blood-acp/actions"><img src="https://github.com/mehdifanai/blood-acp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <a href="https://github.com/mehdifanai/blood-acp/actions/workflows/blood-scan.yml"><img src="https://github.com/mehdifanai/blood-acp/actions/workflows/blood-scan.yml/badge.svg?branch=main" alt="Blood Scan" /></a>
@@ -22,8 +22,8 @@ A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — fu
 </div>
 
 > [!NOTE]
-> Pre-alpha (`v0.4.0`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`0` steady-state heap allocs/frame on `dispatch_ndjson_bytes_with_state` / `acp_dispatch`, `18/18` native Blood tests, `69/69` live stdio conformance, `10/10` editor stdio + config smoke, `7/7` WASM sandbox checks) with `camelCase` JSON-RPC 2.0 NDJSON framing for ACP v1 and compile-time algebraic-effect host capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`).
-> The dispatcher, `dispatch_sandboxed_ndjson_bytes`, `decode_envelope`, `decode_load_session_request`, `decode_authenticate_request`, reverse-callback decoders (`fs/*`, `terminal/*`), and `encode_*_id` reply helpers accept both `u64` and string `RequestId` values (strict `u64 | str` profile). The other typed client/server helpers (`decode_initialize_request`, `decode_new_session_request`, `decode_prompt_request`, `decode_*_response`, and `encode_*_request` / `encode_*_result`) remain `u64`-only. The bundled echo agent advertises `loadSession: false` and `authMethods: []`.
+> Pre-1.0 release candidate (`v0.9.0`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`78.20 ns/iter`, `1,803.1 MB/s`, `0` steady-state heap allocs/frame on `dispatch_ndjson_bytes_with_state` / `acp_dispatch`), `24/24` native Blood tests (including 800 randomized `pkg/verify` property trials &amp; real `std.sys.MemFs` jailed file I/O), `69/69` live stdio conformance, `10/10` editor stdio + config checks, and `15/15` `v0.9.0` WASM &amp; PathJail conformance checks.
+> The dispatcher, `dispatch_sandboxed_ndjson_bytes`, `decode_envelope`, `decode_load_session_request`, `decode_authenticate_request`, `decode_set_mode_request`, reverse-callback decoders (`fs/*`, `terminal/*`), and `encode_*_id` reply helpers accept both `u64` and string `RequestId` values (strict `u64 | str` profile). The other typed client/server helpers (`decode_initialize_request`, `decode_new_session_request`, `decode_prompt_request`, `decode_*_response`, and `encode_*_request` / `encode_*_result`) remain `u64`-only. The bundled echo agent advertises `loadSession: false` and `authMethods: []`.
 
 ---
 
@@ -35,7 +35,7 @@ A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — fu
   </a>
 </p>
 
-Live Playground (`41.4 KiB` Brotli WASM, `0` host imports, interactive `FsReadCap`/`FsWriteCap`/`TerminalCap` sandbox toggles): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
+Live Playground (`48.7 KiB` Brotli WASM, `0` host imports, 3 exports: `acp_dispatch` + `acp_dispatch_sandbox` + `acp_check_jail`): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
 
 <details>
 <summary>Live browser playground recording &amp; Light/Dark screenshots</summary>
@@ -78,7 +78,7 @@ provide { SandboxMockFsReadCap, DeniedFsWriteCap, DeniedTerminalCap } {
 }
 ```
 
-2. **Swappable `service Transport` without a mocking framework:** The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`. The native echo agent (`run_stdio_echo_agent` on Windows; `run_posix_stdio_echo_agent` via raw POSIX fd `0`/`1` on Linux/macOS) and the `41.4 KiB` Brotli WASM module share the same parser and dispatcher directly:
+2. **Swappable `service Transport` without a mocking framework:** The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`. The native echo agent (`run_stdio_echo_agent` on Windows; `run_posix_stdio_echo_agent` via raw POSIX fd `0`/`1` on Linux/macOS) and the `48.7 KiB` Brotli WASM module share the same parser and dispatcher directly:
 
 ```blood
 // Production: stateful AcpClient preserves unread trailing bytes across turns
@@ -119,7 +119,7 @@ Every compiled peer passes the identical `57/57` strict-profile conformance gate
 | TypeScript (`@agentclientprotocol/sdk`) | — | `71.5k /s` (`6.78×`) | — / `100.0 ms` (`28.3×`) | `11.3 MiB` + Node |
 | Python (`agent-client-protocol`) | — | `11.3k /s` (`42.9×`) | — / `566.8 ms` (`161×`) | `24.7 MiB` + Python |
 
-- **Highlights (`v0.2.3`):** Reused-state in-process `blood bench` (`dispatch_ndjson_bytes_with_state`) reaches **`82.27 ns/iter` (`1,713.9 MB/s`)** on Windows x64 and **`88.13 ns/iter` (`1,599.9 MB/s`)** on macOS arm64; Windows `10k` unthrottled pipe reaches **`1.29M /s`** (`1.02×` Rust stdlib, `0.96×` C++20; Blood uses a `128 KiB` output buffer / `120 KiB` flush watermark vs `64 KiB` / `60 KiB` in compiled peers); macOS 1-by-1 `session/prompt` RTT hits **`126.0k /s`** (`1.11×` Rust stdlib, `1.20×` `serde_json`, `0.90×` C++20); in-process WASM reaches **`1.01M–1.59M /s`** (Win) and **`1.33M–3.48M /s`** (macOS).
+- **Highlights (`v0.9.0` &amp; `v0.2.3` cross-OS baseline):** Fresh `v0.9.0` reused-state in-process `blood bench` reaches **`78.20 ns/iter` (`1,803.1 MB/s`, `4.3 MiB` peak RSS)** on Windows x64 (`88.13 ns/iter` on macOS arm64 in `v0.2.3`); `v0.9.0` 3-export zero-import WASM (`48.7 KiB` Brotli, `--opt z`) reaches **`639k–1.68M /s`** (`0.23 ms` cold start) in Node v24. In the `v0.2.3` cross-OS stdio comparison, Windows `10k` unthrottled pipe reaches **`1.29M /s`** (`1.02×` Rust stdlib, `0.96×` C++20) and macOS 1-by-1 `session/prompt` RTT hits **`126.0k /s`** (`1.11×` Rust stdlib, `1.20×` `serde_json`, `0.90×` C++20).
 - Full methodology, 1-by-1 RTT tables, WASM micro-benchmarks, `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
 
 ---
@@ -157,13 +157,13 @@ node examples/editors/verify_editor_stdio.mjs --bin ./echo_agent
 | **Zed** (`agent_servers`) | [`examples/editors/zed.settings.json`](examples/editors/zed.settings.json) |
 | **Neovim** (`codecompanion.nvim` `type = "acp"` adapter) | [`examples/editors/neovim.lua`](examples/editors/neovim.lua) |
 
-### 3. Build Standalone WebAssembly (`acp_dispatch` + `acp_dispatch_sandbox`)
+### 3. Build Standalone WebAssembly (`acp_dispatch` + `acp_dispatch_sandbox` + `acp_check_jail`)
 
 ```bash
-# Native standalone release binary (~208.5 KiB Win x64 in v0.4.0; ~213.0 KiB macOS arm64 in v0.2.3)
+# Native standalone release binary (~208.5 KiB Win x64 in v0.9.0; ~213.0 KiB macOS arm64 in v0.2.3)
 blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood
 
-# Standalone WebAssembly binary (41.4 KiB Brotli / 119.5 KiB raw, 0 host imports, 2 exports; on macOS install `brew install lld`)
+# Standalone WebAssembly binary (48.7 KiB Brotli / 140.2 KiB raw, 0 host imports, 3 exports; on macOS install `brew install lld`)
 blood build --release --opt z --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 
@@ -197,17 +197,18 @@ blood_free(outPtr, 4096);
 
 ## ACP v1 Coverage &amp; Roadmap
 
-| Method | Direction | Status (`v0.4.0`) | Details / Next (`v0.5.0`) |
+| Method / Subsystem | Direction | Status (`v0.9.0`) | Details / Road to `v1.0.0` |
 |---|---|---|---|
 | `initialize` | Client → Agent | Implemented | `protocolVersion`, `clientCapabilities.fs`, `authMethods` (`u64` &amp; string IDs in dispatcher) |
 | `session/new` | Client → Agent | Implemented | `cwd`, `mcpServers`, returns `sessionId` (`u64` &amp; string IDs in dispatcher) |
-| `session/load` | Client → Agent | SDK codec | `decode_load_session_request` + `encode_empty_result_id` + `encode_session_not_found_id` (`-32002`; echo agent returns `-32601`) |
-| `authenticate` | Client → Agent | SDK codec | `decode_authenticate_request` + `encode_empty_result_id` + `AuthRequired` (`-32000`; echo agent returns `-32602`) |
+| `session/load` &amp; `SessionStore` | Client → Agent | Implemented | `decode_load_session_request` + `SessionStore` history replay (`user_message_chunk`/`agent_message_chunk`) + `-32002` missing-session reply |
+| `authenticate` &amp; `AuthCap` | Client → Agent | Implemented | `decode_authenticate_request` + algebraic-effect `AuthCap` (`DeniedAuthCap` / `TokenAuthCap`) |
+| `session/set_mode` &amp; `session/request_permission` | Bidirectional | Implemented | Mode validation (`default`/`architect`/`code`/`ask`), `current_mode_update`, and HITL `PermissionCap` (`AllowOncePermissionCap` / `AutoDenyPermissionCap`) |
 | `session/prompt` | Client → Agent | Implemented | Ordered `ContentBlock[]` (`text` + `resource_link` with required `uri` &amp; `name`), returns `stopReason` |
-| `session/update` | Agent → Client | Implemented | `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, and `plan` |
+| `session/update` | Agent → Client | Implemented | `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `current_mode_update` |
 | `session/cancel` | Client → Agent | Implemented | Decoded notification; emits no reply frame per JSON-RPC 2.0 |
-| `fs/*`, `terminal/*` reverse calls | Agent → Client | Implemented | Compile-time algebraic-effect sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`), `Denied*Cap` (`-32601`), `SandboxMock*Cap`, and WASM `acp_dispatch_sandbox` |
-| Real host `OsFs*Cap` / `OsTerminalCap` &amp; `i64` IDs | Agent ↔ Client | Planned (`v0.5.0`) | Path-jailed OS file/terminal layers + signed `i64` request IDs + Go &amp; official Rust ACP crate CI peers |
+| `fs/*`, `terminal/*` + `PathJail` + `TerminalPolicy` | Agent → Client | Implemented | Compile-time `FsReadCap`/`FsWriteCap`/`TerminalCap`, `std.sys.Fs` + `MemFs` jailed 1-based line/limit read &amp; bounded write, `pkg/verify` 800-trial proofs, and WASM `acp_dispatch_sandbox` + `acp_check_jail` |
+| `v1.0.0` Stabilization | Ecosystem | Planned (`v1.0.0`) | Blood `1.0` ABI stabilization + Go &amp; official Rust ACP crate Linux CI peer comparisons |
 
 ---
 
