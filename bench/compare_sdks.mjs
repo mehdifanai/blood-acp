@@ -241,7 +241,7 @@ const bloodBin = path.join(binDir, `echo_agent_blood${ext}`);
 const rustBin = path.join(binDir, `echo_agent_rust${ext}`);
 const cppBin = path.join(binDir, `echo_agent_cpp${ext}`);
 if (fs.existsSync(bloodBin)) {
-  targets.push({ label: "blood-acp (Native 0.0.28)", cmd: bloodBin, args: [], cwd: root });
+  targets.push({ label: "blood-acp (Native 0.2.1, Blood 0.0.28)", cmd: bloodBin, args: [], cwd: root });
 } else {
   console.error(`[compare_sdks] Skipping blood-acp: binary not found at ${bloodBin}`);
 }

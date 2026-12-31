@@ -1,5 +1,6 @@
 {
   "schema": "blood_acp.bench.v1",
+  "baseline_commit": "8a08bab (post-v0.2.0 unreleased codec build measured with earlier harness; published v0.2.0 release asset at b4a83d4 was 201,049 B raw / 50,951 B Brotli)",
   "captured_at": "2026-12-31T03:21:16Z",
   "host": {
     "cpu": "13th Gen Intel(R) Core(TM) i9-13900KF",

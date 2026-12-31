@@ -39,7 +39,7 @@
     { "target": "blood-acp (WASM in-process)", "p50_ms": 0.32, "mean_ms": 0.39, "min_ms": 0.26, "max_ms": 1.11, "note": "compile + instantiate + first initialize dispatch in running Node v24.24.0 (no OS process spawn)" },
     { "target": "C++20 clang++ 23.1 (-O3 LTO)", "p50_ms": 5.64, "mean_ms": 5.66, "min_ms": 5.23, "max_ms": 6.33, "blood_ratio": 0.90 },
     { "target": "Rust 1.89 stdlib (-O3 LTO)", "p50_ms": 6.29, "mean_ms": 6.25, "min_ms": 5.79, "max_ms": 7.03, "blood_ratio": 1.00 },
-    { "target": "blood-acp (Native 0.2.1)", "p50_ms": 6.30, "mean_ms": 6.22, "min_ms": 5.66, "max_ms": 6.87, "blood_ratio": 1.00 },
+    { "target": "blood-acp (Native 0.2.1, Blood 0.0.28)", "p50_ms": 6.30, "mean_ms": 6.22, "min_ms": 5.66, "max_ms": 6.87, "blood_ratio": 1.00 },
     { "target": "TypeScript @agentclientprotocol/sdk 2.16.1", "p50_ms": 180.98, "mean_ms": 182.63, "min_ms": 175.98, "max_ms": 190.25, "blood_ratio": 28.73 },
     { "target": "Python agent-client-protocol 1.2.0", "p50_ms": 968.75, "mean_ms": 965.28, "min_ms": 929.63, "max_ms": 1002.06, "blood_ratio": 153.77 }
   ],
@@ -50,7 +50,7 @@
       "session_prompt": { "frames_per_sec": 20339, "p50_us": 45.0, "p95_us": 70.1, "blood_ratio": 0.95 }
     },
     {
-      "target": "blood-acp (Native 0.2.1, single-pass RFC 8259 + Bytes writer + algebraic effects)",
+      "target": "blood-acp (Native 0.2.1, Blood 0.0.28, single-pass RFC 8259 + Bytes writer + algebraic effects)",
       "session_new": { "frames_per_sec": 19553, "p50_us": 47.6, "p95_us": 84.7, "blood_ratio": 1.00 },
       "session_prompt": { "frames_per_sec": 19329, "p50_us": 47.1, "p95_us": 76.2, "blood_ratio": 1.00 }
     },
