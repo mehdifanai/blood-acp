@@ -6,12 +6,12 @@
   <img src="docs/assets/logo-dark.svg" alt="blood-acp" width="380" />
 </picture>
 
-A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK (`v0.9.0` pre-1.0) — fused single-pass RFC 8259 framing (`78.2 ns/iter`), `PathJail` workspace enforcement (`std.sys.Fs` + `MemFs`), compile-time algebraic-effect capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`, `AuthCap`, `PermissionCap`), `SessionStore` history replay, `pkg/verify` property checks, Zed &amp; Neovim (`codecompanion.nvim`) configs, and a `0`-import 3-export standalone WebAssembly build.
+A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK (`v0.9.1` pre-1.0) — fused single-pass RFC 8259 framing (`78.2 ns/iter`), `PathJail` workspace enforcement (`std.sys.Fs` + `MemFs`), compile-time algebraic-effect capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`, `AuthCap`, `PermissionCap`), `SessionStore` history replay, `pkg/verify` property checks, Zed &amp; Neovim (`codecompanion.nvim`) configs, and a `0`-import 3-export standalone WebAssembly build.
 
 [Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Effect Sandboxing &amp; PathJail](#why-blood-compile-time-effect-capability-sandboxing--transport-swapping) · [Editor Setup](examples/editors/README.md) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
 
 <p>
-  <a href="https://github.com/mehdifanai/blood-acp/releases"><img src="https://img.shields.io/badge/Release-v0.9.0-dc1f3a" alt="Release v0.9.0" /></a>
+  <a href="https://github.com/mehdifanai/blood-acp/releases"><img src="https://img.shields.io/badge/Release-v0.9.1-dc1f3a" alt="Release v0.9.1" /></a>
   <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.28-dc1f3a" alt="Blood 0.0.28" /></a>
   <a href="https://github.com/mehdifanai/blood-acp/actions"><img src="https://github.com/mehdifanai/blood-acp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <a href="https://github.com/mehdifanai/blood-acp/actions/workflows/blood-scan.yml"><img src="https://github.com/mehdifanai/blood-acp/actions/workflows/blood-scan.yml/badge.svg?branch=main" alt="Blood Scan" /></a>
@@ -22,7 +22,7 @@ A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK (`v0.9
 </div>
 
 > [!NOTE]
-> Pre-1.0 release candidate (`v0.9.0`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`78.20 ns/iter`, `1,803.1 MB/s`, `0` steady-state heap allocs/frame on `dispatch_ndjson_bytes_with_state` / `acp_dispatch`), `24/24` native Blood tests (including 800 randomized `pkg/verify` property trials &amp; real `std.sys.MemFs` jailed file I/O), `69/69` live stdio conformance, `10/10` editor stdio + config checks, and `15/15` `v0.9.0` WASM &amp; PathJail conformance checks.
+> Pre-1.0 release candidate (`v0.9.1`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`78.20 ns/iter`, `1,803.1 MB/s`, `0` steady-state heap allocs/frame on `dispatch_ndjson_bytes_with_state` / `acp_dispatch`), `24/24` native Blood tests (including 800 randomized `pkg/verify` property trials &amp; real `std.sys.MemFs` jailed file I/O), `69/69` live stdio conformance, `10/10` editor stdio + config checks, and `15/15` `v0.9.0` WASM &amp; PathJail conformance checks.
 > The dispatcher, `dispatch_sandboxed_ndjson_bytes`, `decode_envelope`, `decode_load_session_request`, `decode_authenticate_request`, `decode_set_mode_request`, reverse-callback decoders (`fs/*`, `terminal/*`), and `encode_*_id` reply helpers accept both `u64` and string `RequestId` values (strict `u64 | str` profile). The other typed client/server helpers (`decode_initialize_request`, `decode_new_session_request`, `decode_prompt_request`, `decode_*_response`, and `encode_*_request` / `encode_*_result`) remain `u64`-only. The bundled echo agent advertises `loadSession: false` and `authMethods: []`.
 
 ---
@@ -163,14 +163,16 @@ node examples/editors/verify_editor_stdio.mjs --bin ./echo_agent
 # Native standalone release binary (~208.5 KiB Win x64 in v0.9.0; ~213.0 KiB macOS arm64 in v0.2.3)
 blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood
 
-# Standalone WebAssembly binary (48.7 KiB Brotli / 140.2 KiB raw, 0 host imports, 3 exports; on macOS install `brew install lld`)
-blood build --release --opt z --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
+# Standalone WebAssembly binary (built fresh in CI/Pages and published on GitHub Releases as `blood_acp.wasm`; 48.7 KiB Brotli / 140.2 KiB raw in v0.9.0, 0 host imports, 3 exports; on macOS install `brew install lld`)
+blood build --release --opt z --lto full --target wasm32-unknown-unknown --emit cdylib -o blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 
 ### 4. Embed `blood_acp.wasm` in Any Browser or JS Runtime
 
+Download `blood_acp.wasm` from [GitHub Releases](https://github.com/mehdifanai/blood-acp/releases) or build it with the command above:
+
 ```js
-const bytes = await (await fetch("docs/blood_acp.wasm")).arrayBuffer();
+const bytes = await (await fetch("blood_acp.wasm")).arrayBuffer();
 const { instance } = await WebAssembly.instantiate(bytes, {});
 instance.exports.__wasm_call_ctors?.();
 const { memory, blood_alloc, blood_free, acp_dispatch_sandbox } = instance.exports;
@@ -197,7 +199,7 @@ blood_free(outPtr, 4096);
 
 ## ACP v1 Coverage &amp; Roadmap
 
-| Method / Subsystem | Direction | Status (`v0.9.0`) | Details / Road to `v1.0.0` |
+| Method / Subsystem | Direction | Status (`v0.9.1`) | Details / Road to `v1.0.0` |
 |---|---|---|---|
 | `initialize` | Client → Agent | Implemented | `protocolVersion`, `clientCapabilities.fs`, `authMethods` (`u64` &amp; string IDs in dispatcher) |
 | `session/new` | Client → Agent | Implemented | `cwd`, `mcpServers`, returns `sessionId` (`u64` &amp; string IDs in dispatcher) |
