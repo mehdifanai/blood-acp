@@ -47,7 +47,7 @@ jobs:
           blood test --release
           blood build --release --opt 3 --lto full -o "${{ matrix.artifact }}${{ matrix.ext }}" examples/echo_agent.blood
           shasum -a 256 "${{ matrix.artifact }}${{ matrix.ext }}" > "${{ matrix.artifact }}.sha256"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d196a06b # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: |
