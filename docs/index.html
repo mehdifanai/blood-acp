@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>blood-acp — Agent Client Protocol SDK &amp; Live WASM Playground</title>
+  <meta name="description" content="Minimal pure-Blood Agent Client Protocol (ACP v1) SDK with camelCase NDJSON framing, algebraic-effect Transport boundaries, and a live 196 KiB Blood-compiled WebAssembly playground." />
+  <meta property="og:title" content="blood-acp v0.2.0 — Live Blood WASM ACP Playground" />
+  <meta property="og:description" content="Send official ACP v1 JSON-RPC 2.0 frames straight into a 196 KiB WebAssembly binary compiled from Blood v0.0.28." />
+  <meta property="og:image" content="https://mehdifanai.github.io/blood-acp/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-name">blood-acp</span>
+        <span class="badge">v0.2.0 · pre-alpha</span>
+      </div>
+      <nav class="nav" aria-label="Primary">
+        <a href="#playground">Playground</a>
+        <a href="#effects">Effect Boundary</a>
+        <a href="#coverage">ACP Matrix</a>
+        <a href="https://github.com/mehdifanai/blood-acp" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://mehdifanai.github.io/" target="_blank" rel="noopener">Hub</a>
+        <button id="theme-toggle" class="btn-ghost" type="button" aria-label="Toggle color theme">Light</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="intro">
+      <h1>Agent Client Protocol v1 in Blood</h1>
+      <p class="lead">
+        Pure-Blood JSON-RPC 2.0 NDJSON framing (<code>camelCase</code> ACP v1 wire keys, <code>ContentBlock[]</code> prompts, and <code>session/update</code> streaming) decoupled behind an explicit algebraic-effect <code>service Transport</code> boundary.
+      </p>
+      <div class="meta-row">
+        <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
+        <span class="meta-item">Module: <strong>196.3 KiB · 0 host imports</strong></span>
+        <span class="meta-item">Target: <code>wasm32-unknown-unknown</code></span>
+        <span class="meta-item">Tests: <strong>8/8 native Blood v0.0.28</strong></span>
+      </div>
+    </section>
+
+    <section id="playground" class="section">
+      <div class="section-head">
+        <h2>Live WASM Frame Inspector</h2>
+        <div class="segmented" role="group" aria-label="Simulated transport effect layer">
+          <button type="button" class="seg-btn active" data-layer="wasm">WASM In-Memory</button>
+          <button type="button" class="seg-btn" data-layer="stdio">StdioTransport</button>
+        </div>
+      </div>
+
+      <p class="section-note" id="layer-note">
+        Every click invokes the exported <code>acp_dispatch(inPtr, inLen, outPtr, outCap)</code> C-ABI function inside <code>blood_acp.wasm</code> directly in your browser. Zero backend calls.
+      </p>
+
+      <div class="presets" role="group" aria-label="ACP v1 frame presets">
+        <button type="button" class="preset active" data-preset="initialize">initialize</button>
+        <button type="button" class="preset" data-preset="session_new">session/new</button>
+        <button type="button" class="preset" data-preset="session_prompt">session/prompt</button>
+        <button type="button" class="preset" data-preset="session_cancel">session/cancel</button>
+        <button type="button" class="preset" data-preset="unknown_method">unknown method</button>
+        <button type="button" class="preset" data-preset="malformed">malformed JSON</button>
+      </div>
+
+      <div class="split-grid">
+        <div class="pane">
+          <div class="pane-bar">
+            <label for="frame-input">Incoming NDJSON frame (editable)</label>
+            <button id="send-btn" class="btn-primary" type="button">Dispatch Frame</button>
+          </div>
+          <textarea id="frame-input" class="code-box" spellcheck="false" rows="8" aria-label="JSON-RPC request payload"></textarea>
+          <div class="pane-foot">
+            <span id="byte-count">0 bytes UTF-8</span>
+            <button id="clear-btn" class="btn-link" type="button">Clear trace</button>
+          </div>
+        </div>
+
+        <div class="pane">
+          <div class="pane-bar">
+            <span>Blood WASM output (<code id="reply-code">idle</code>)</span>
+            <span class="mono-dim" id="latency-label">—</span>
+          </div>
+          <pre id="frame-output" class="code-box output-box" aria-live="polite"></pre>
+          <div class="pane-foot">
+            <span id="reply-summary">Click Dispatch Frame to execute Blood code.</span>
+            <button id="copy-btn" class="btn-link" type="button">Copy output</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ledger">
+        <div class="ledger-head">
+          <span>Session Frame Trace</span>
+          <span class="mono-dim" id="trace-count">0 frames</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Method</th>
+                <th>Active Layer</th>
+                <th>Return</th>
+                <th>Time</th>
+                <th>Summary</th>
+              </tr>
+            </thead>
+            <tbody id="trace-body">
+              <tr class="empty-row"><td colspan="6">No frames dispatched yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="effects" class="section">
+      <div class="section-head">
+        <h2>Algebraic-Effect Transport Boundary</h2>
+      </div>
+      <p class="section-note">
+        The same <code>initialize_handshake</code>, <code>new_session</code>, and <code>send_prompt</code> logic runs unmodified over stdin/stdout in production and over pure in-memory layers in <code>blood test</code>.
+      </p>
+
+      <div class="svg-frame" role="img" aria-label="Diagram showing ACP client/agent handlers calling service Transport, backed by StdioTransport, MockTransport, or WASM dispatch.">
+        <svg viewBox="0 0 880 210" width="100%" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="8" stroke="var(--rule)" stroke-width="1" />
+            </pattern>
+          </defs>
+          <rect x="20" y="55" width="210" height="100" rx="6" fill="var(--surface-2)" stroke="var(--rule)" />
+          <text x="125" y="92" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="14" font-weight="600">ACP v1 Handlers</text>
+          <text x="125" y="116" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="12">initialize / session/*</text>
+          <text x="125" y="136" text-anchor="middle" fill="var(--accent)" font-family="ui-monospace, Consolas, monospace" font-size="11">needs { Transport }</text>
+
+          <line x1="230" y1="105" x2="310" y2="105" stroke="var(--accent)" stroke-width="1.5" />
+          <polygon points="310,105 302,100 302,110" fill="var(--accent)" />
+
+          <rect x="310" y="45" width="220" height="120" rx="6" fill="url(#hatch)" stroke="var(--accent)" stroke-dasharray="4 3" />
+          <rect x="322" y="57" width="196" height="96" rx="4" fill="var(--bg)" stroke="var(--rule)" />
+          <text x="420" y="95" text-anchor="middle" fill="var(--accent)" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="600">service Transport</text>
+          <text x="420" y="118" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="12">send(frame: str)</text>
+          <text x="420" y="138" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="12">recv() -> str</text>
+
+          <line x1="530" y1="80" x2="620" y2="45" stroke="var(--muted)" stroke-width="1.25" />
+          <line x1="530" y1="105" x2="620" y2="105" stroke="var(--muted)" stroke-width="1.25" />
+          <line x1="530" y1="130" x2="620" y2="165" stroke="var(--muted)" stroke-width="1.25" />
+
+          <rect x="620" y="20" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--rule)" />
+          <text x="740" y="48" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">StdioTransport (Host NDJSON)</text>
+
+          <rect x="620" y="82" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--rule)" />
+          <text x="740" y="110" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">Mock*Transport (blood test)</text>
+
+          <rect x="620" y="144" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--accent)" />
+          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">acp_dispatch (196 KiB WASM)</text>
+        </svg>
+      </div>
+    </section>
+
+    <section id="coverage" class="section">
+      <div class="section-head">
+        <h2>ACP v1 Method Coverage &amp; Honest Limits</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th>Wire Direction</th>
+              <th>Status (v0.2.0)</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>initialize</code></td>
+              <td>Client &rarr; Agent</td>
+              <td><span class="pill-ok">implemented</span></td>
+              <td><code>protocolVersion</code>, <code>clientCapabilities.fs</code>, <code>clientInfo</code>, <code>agentInfo</code></td>
+            </tr>
+            <tr>
+              <td><code>session/new</code></td>
+              <td>Client &rarr; Agent</td>
+              <td><span class="pill-ok">implemented</span></td>
+              <td><code>cwd</code>, <code>mcpServers</code> count, returns <code>sessionId</code></td>
+            </tr>
+            <tr>
+              <td><code>session/prompt</code></td>
+              <td>Client &rarr; Agent</td>
+              <td><span class="pill-ok">implemented</span></td>
+              <td><code>ContentBlock[]</code> text list, returns <code>stopReason</code></td>
+            </tr>
+            <tr>
+              <td><code>session/update</code></td>
+              <td>Agent &rarr; Client</td>
+              <td><span class="pill-ok">partial</span></td>
+              <td>Streams <code>agent_message_chunk</code> and <code>agent_thought_chunk</code> (<code>tool_call</code> &amp; <code>plan</code> planned for v0.3)</td>
+            </tr>
+            <tr>
+              <td><code>session/cancel</code></td>
+              <td>Client &rarr; Agent</td>
+              <td><span class="pill-ok">implemented</span></td>
+              <td>Notification decoded; no reply frame emitted</td>
+            </tr>
+            <tr>
+              <td><code>session/load</code>, <code>authenticate</code>, string IDs, <code>resource_link</code></td>
+              <td>Client &rarr; Agent</td>
+              <td><span class="pill-pending">not yet</span></td>
+              <td>Out of scope for <code>0.2.0</code> pre-alpha (numeric <code>u64</code> IDs &amp; text blocks only)</td>
+            </tr>
+            <tr>
+              <td><code>fs/*</code>, <code>terminal/*</code> callbacks</td>
+              <td>Agent &rarr; Client</td>
+              <td><span class="pill-pending">not yet</span></td>
+              <td>Transport layer handles echo agent only</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="footnote">
+        Built and tested on Blood <code>v0.0.28</code> (MIT License). Independent of MCP SDKs. Source &amp; reproducible tests: <a href="https://github.com/mehdifanai/blood-acp" target="_blank" rel="noopener">github.com/mehdifanai/blood-acp</a>.
+      </p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

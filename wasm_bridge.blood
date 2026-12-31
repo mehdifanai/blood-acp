@@ -1,0 +1,37 @@
+namespace blood_acp_wasm
+
+/// Pure-Blood WASM C-ABI dispatch entrypoint for interactive browser execution.
+/// Input: UTF-8 slice `input` containing one ACP v1 JSON-RPC 2.0 line.
+/// Output: writes NDJSON reply bytes into `out` and returns bytes written
+/// (or negative required length if `out` is too small).
+@export("acp_dispatch")
+pub fn acp_dispatch(input: [u8], mut out: [u8]) -> i32 {
+    let line = try {
+        std.text.from_utf8_slice(input)?
+    } catch {
+        _ => {
+            let err = blood_acp.encode_error(0, false, .ParseError, "invalid UTF-8 input")
+            let eb = std.bytes.of_str(err)
+            if eb.len() > out.len() {
+                return -(eb.len().to_i32())
+            }
+            let k: u64 = 0
+            while k < eb.len() {
+                out[k] = eb[k]
+                k += 1
+            }
+            return eb.len().to_i32()
+        }
+    }
+    let reply = blood_acp.dispatch_ndjson(line)
+    let rb = std.bytes.of_str(reply)
+    if rb.len() > out.len() {
+        return -(rb.len().to_i32())
+    }
+    let i: u64 = 0
+    while i < rb.len() {
+        out[i] = rb[i]
+        i += 1
+    }
+    rb.len().to_i32()
+}

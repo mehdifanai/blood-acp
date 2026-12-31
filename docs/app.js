@@ -1,0 +1,295 @@
+const PRESETS = {
+  initialize: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: 1,
+        clientCapabilities: {
+          fs: { readTextFile: true, writeTextFile: false },
+          terminal: true,
+        },
+        clientInfo: { name: "zed-browser", version: "0.200" },
+      },
+    },
+    null,
+    2
+  ),
+  session_new: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "session/new",
+      params: {
+        cwd: "/workspace/demo",
+        mcpServers: [],
+      },
+    },
+    null,
+    2
+  ),
+  session_prompt: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "session/prompt",
+      params: {
+        sessionId: "sess_blood_01",
+        prompt: [{ type: "text", text: "ping from Blood WASM" }],
+      },
+    },
+    null,
+    2
+  ),
+  session_cancel: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      method: "session/cancel",
+      params: { sessionId: "sess_blood_01" },
+    },
+    null,
+    2
+  ),
+  unknown_method: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: 9,
+      method: "session/load",
+      params: { sessionId: "sess_blood_01" },
+    },
+    null,
+    2
+  ),
+  malformed: "{not valid json-rpc",
+};
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+let wasmModule = null;
+let wasmInstance = null;
+let activeLayer = "wasm";
+let traceSeq = 0;
+
+const statusEl = document.getElementById("wasm-status");
+const inputEl = document.getElementById("frame-input");
+const outputEl = document.getElementById("frame-output");
+const byteCountEl = document.getElementById("byte-count");
+const replyCodeEl = document.getElementById("reply-code");
+const replySummaryEl = document.getElementById("reply-summary");
+const latencyEl = document.getElementById("latency-label");
+const traceBody = document.getElementById("trace-body");
+const traceCountEl = document.getElementById("trace-count");
+const layerNoteEl = document.getElementById("layer-note");
+const themeBtn = document.getElementById("theme-toggle");
+
+function instantiateWasm() {
+  const inst = new WebAssembly.Instance(wasmModule, {});
+  if (inst.exports.__wasm_call_ctors) {
+    inst.exports.__wasm_call_ctors();
+  }
+  wasmInstance = inst;
+}
+
+async function loadWasm() {
+  try {
+    const resp = await fetch("blood_acp.wasm");
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const bytes = await resp.arrayBuffer();
+    wasmModule = await WebAssembly.compile(bytes);
+    instantiateWasm();
+    statusEl.textContent = `ready (${(bytes.byteLength / 1024).toFixed(1)} KiB live WASM)`;
+  } catch (err) {
+    statusEl.textContent = `unavailable (${err.message})`;
+    outputEl.textContent = `Failed to load blood_acp.wasm: ${err.message}`;
+  }
+}
+
+function dispatchViaWasm(lineText) {
+  if (!wasmModule || !wasmInstance) {
+    throw new Error("WASM module not loaded yet");
+  }
+  const e = wasmInstance.exports;
+  const inBytes = enc.encode(lineText);
+  let outCap = 4096;
+  let inPtr = 0;
+  let outPtr = 0;
+
+  try {
+    inPtr = e.blood_alloc(inBytes.length || 1, 16) >>> 0;
+    outPtr = e.blood_alloc(outCap, 16) >>> 0;
+    if (!inPtr || !outPtr) throw new Error("blood_alloc returned 0");
+    new Uint8Array(e.memory.buffer).set(inBytes, inPtr);
+    let ret = e.acp_dispatch(inPtr, inBytes.length, outPtr, outCap);
+    if (ret < 0) {
+      e.blood_free(outPtr, outCap);
+      outPtr = 0;
+      outCap = (-ret) + 64;
+      outPtr = e.blood_alloc(outCap, 16) >>> 0;
+      if (!outPtr) throw new Error("blood_alloc retry returned 0");
+      ret = e.acp_dispatch(inPtr, inBytes.length, outPtr, outCap);
+    }
+    if (ret === 0) {
+      return { ret: 0, text: "" };
+    }
+    if (ret < 0) {
+      return { ret, text: "" };
+    }
+    const view = new Uint8Array(e.memory.buffer, outPtr, ret);
+    return { ret, text: dec.decode(view) };
+  } catch (trapErr) {
+    // Per Blood v0.0.28 guide ffi: discard instance on any escaping trap.
+    instantiateWasm();
+    throw trapErr;
+  } finally {
+    if (e === wasmInstance.exports) {
+      if (inPtr) e.blood_free(inPtr, inBytes.length || 1);
+      if (outPtr) e.blood_free(outPtr, outCap);
+    }
+  }
+}
+
+function formatNdjson(raw) {
+  if (!raw.trim()) return "(no reply frame — notification accepted)";
+  return raw
+    .trim()
+    .split("\n")
+    .map((line) => {
+      try {
+        return JSON.stringify(JSON.parse(line), null, 2);
+      } catch {
+        return line;
+      }
+    })
+    .join("\n\n");
+}
+
+function detectMethod(raw) {
+  try {
+    const obj = JSON.parse(raw);
+    return typeof obj.method === "string" ? obj.method : "(no method)";
+  } catch {
+    return "(parse error)";
+  }
+}
+
+function updateByteCount() {
+  const n = enc.encode(inputEl.value).length;
+  byteCountEl.textContent = `${n} bytes UTF-8`;
+}
+
+function appendTraceRow(method, layer, ret, ms, summary) {
+  if (traceSeq === 0) traceBody.innerHTML = "";
+  traceSeq += 1;
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td class="mono-dim">${traceSeq}</td>
+    <td><code>${escapeHtml(method)}</code></td>
+    <td><code>${escapeHtml(layer)}</code></td>
+    <td><code>${escapeHtml(String(ret))}</code></td>
+    <td class="mono-dim">${ms.toFixed(2)} ms</td>
+    <td>${escapeHtml(summary)}</td>
+  `;
+  traceBody.prepend(tr);
+  traceCountEl.textContent = `${traceSeq} ${traceSeq === 1 ? "frame" : "frames"}`;
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function summarizeReply(raw) {
+  const lines = raw.trim() ? raw.trim().split("\n") : [];
+  if (lines.length === 0) return "notification: no response frame";
+  if (lines.length === 2) return "streamed session/update + end_turn";
+  try {
+    const obj = JSON.parse(lines[0]);
+    if (obj && obj.error && typeof obj.error.code === "number") {
+      return `JSON-RPC error (${obj.error.code})`;
+    }
+    return "valid ACP v1 JSON-RPC response";
+  } catch {
+    return "non-JSON output";
+  }
+}
+
+function runDispatch() {
+  const compact = inputEl.value.replace(/\r?\n/g, " ").trim();
+  const method = detectMethod(compact);
+  if (!wasmModule || !wasmInstance) {
+    outputEl.textContent = "WASM module is not loaded yet. Wait for status 'ready'.";
+    replyCodeEl.textContent = "unavailable";
+    latencyEl.textContent = "—";
+    replySummaryEl.textContent = "WASM not ready";
+    return;
+  }
+  const t0 = performance.now();
+  try {
+    const { ret, text } = dispatchViaWasm(compact);
+    const ms = performance.now() - t0;
+    const formatted = formatNdjson(text);
+    outputEl.textContent = formatted;
+    replyCodeEl.textContent = `${ret} bytes`;
+    latencyEl.textContent = `${ms.toFixed(2)} ms`;
+    const summary = summarizeReply(text);
+    replySummaryEl.textContent = summary;
+    appendTraceRow(method, activeLayer === "wasm" ? "acp_dispatch (WASM)" : "StdioTransport (WASM sim)", ret, ms, summary);
+  } catch (err) {
+    const ms = performance.now() - t0;
+    outputEl.textContent = `WASM trap/error (instance cleanly reset): ${err.message}`;
+    replyCodeEl.textContent = "reset";
+    latencyEl.textContent = `${ms.toFixed(2)} ms`;
+    replySummaryEl.textContent = "Re-instantiated fresh WASM module";
+    appendTraceRow(method, "trap-reset", "err", ms, err.message);
+  }
+}
+
+document.querySelectorAll(".preset").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".preset").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    inputEl.value = PRESETS[btn.dataset.preset] ?? "";
+    updateByteCount();
+  });
+});
+
+document.querySelectorAll(".seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    activeLayer = btn.dataset.layer;
+    layerNoteEl.innerHTML =
+      activeLayer === "wasm"
+        ? "Every click invokes the exported <code>acp_dispatch(inPtr, inLen, outPtr, outCap)</code> C-ABI function inside <code>blood_acp.wasm</code> directly in your browser. Zero backend calls."
+        : "Browser mode executes the exact same Blood router inside <code>blood_acp.wasm</code>. Locally on CLI, <code>StdioTransport</code> handles NDJSON lines via <code>blood run</code> using <code>std.sys.Stdio</code>.";
+  });
+});
+
+document.getElementById("send-btn").addEventListener("click", runDispatch);
+document.getElementById("clear-btn").addEventListener("click", () => {
+  traceSeq = 0;
+  traceBody.innerHTML = '<tr class="empty-row"><td colspan="6">No frames dispatched yet.</td></tr>';
+  traceCountEl.textContent = "0 frames";
+});
+document.getElementById("copy-btn").addEventListener("click", async (e) => {
+  try {
+    await navigator.clipboard.writeText(outputEl.textContent);
+    e.target.textContent = "Copied";
+    setTimeout(() => { e.target.textContent = "Copy output"; }, 1200);
+  } catch {
+    e.target.textContent = "Copy failed";
+  }
+});
+
+themeBtn.addEventListener("click", () => {
+  const root = document.documentElement;
+  const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  root.setAttribute("data-theme", next);
+  themeBtn.textContent = next === "dark" ? "Light" : "Dark";
+});
+
+inputEl.addEventListener("input", updateByteCount);
+inputEl.value = PRESETS.initialize;
+updateByteCount();
+loadWasm();

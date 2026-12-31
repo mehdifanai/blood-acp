@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="440" viewBox="0 0 820 440">
+  <rect x="0" y="0" width="820" height="440" rx="10" fill="#0d1117" stroke="#262e3c" stroke-width="1.5"/>
+  <rect x="0" y="0" width="820" height="38" rx="10" fill="#141923"/>
+  <rect x="0" y="28" width="820" height="10" fill="#141923"/>
+  <line x1="0" y1="38" x2="820" y2="38" stroke="#262e3c" stroke-width="1"/>
+  <circle cx="22" cy="19" r="5" fill="#465163"/>
+  <circle cx="38" cy="19" r="5" fill="#465163"/>
+  <circle cx="54" cy="19" r="5" fill="#465163"/>
+  <text x="410" y="24" text-anchor="middle" fill="#a3aec0" font-family="Consolas, ui-monospace, monospace" font-size="12">lib.blood — explicit Transport effect boundary</text>
+  <g font-family="Consolas, ui-monospace, monospace" font-size="13.5" xml:space="preserve">
+    <text x="26" y="72"><tspan fill="#d2b276">pub service</tspan><tspan fill="#edf0f5"> Transport {</tspan></text>
+    <text x="26" y="96"><tspan fill="#edf0f5">    </tspan><tspan fill="#d2b276">fn</tspan><tspan fill="#edf0f5"> send(frame: </tspan><tspan fill="#8ab4f8">str</tspan><tspan fill="#edf0f5">) -&gt; () </tspan><tspan fill="#d2b276">fails</tspan><tspan fill="#edf0f5"> { AcpError }</tspan></text>
+    <text x="26" y="120"><tspan fill="#edf0f5">    </tspan><tspan fill="#d2b276">fn</tspan><tspan fill="#edf0f5"> recv() -&gt; </tspan><tspan fill="#8ab4f8">str</tspan><tspan fill="#edf0f5"> </tspan><tspan fill="#d2b276">fails</tspan><tspan fill="#edf0f5"> { AcpError }</tspan></text>
+    <text x="26" y="144" fill="#edf0f5">}</text>
+
+    <text x="26" y="184"><tspan fill="#d2b276">pub layer</tspan><tspan fill="#edf0f5"> StdioTransport: Transport </tspan><tspan fill="#d2b276">needs</tspan><tspan fill="#edf0f5"> { std.sys.Stdio } {</tspan></text>
+    <text x="26" y="208"><tspan fill="#edf0f5">    </tspan><tspan fill="#d2b276">fn</tspan><tspan fill="#edf0f5"> send(frame: </tspan><tspan fill="#8ab4f8">str</tspan><tspan fill="#edf0f5">) -&gt; () </tspan><tspan fill="#d2b276">fails</tspan><tspan fill="#edf0f5"> { AcpError } {</tspan></text>
+    <text x="26" y="232"><tspan fill="#edf0f5">        std.sys.Stdio.write_out(std.bytes.of_str(frame).view_of())?</tspan></text>
+    <text x="26" y="256" fill="#edf0f5">    }</text>
+    <text x="26" y="280" fill="#7d899c">    // recv() reads NDJSON via std.sys.Stdio.read_in(...)</text>
+    <text x="26" y="304" fill="#edf0f5">}</text>
+
+    <text x="26" y="344" fill="#7d899c">// Same ACP v1 handlers swap cleanly between Stdio, Mock, and WASM:</text>
+    <text x="26" y="368"><tspan fill="#d2b276">provide</tspan><tspan fill="#edf0f5"> { MockInitTransport } {</tspan></text>
+    <text x="26" y="392"><tspan fill="#edf0f5">    </tspan><tspan fill="#d2b276">let</tspan><tspan fill="#edf0f5"> init = initialize_handshake(</tspan><tspan fill="#6cd49c">1</tspan><tspan fill="#edf0f5">, </tspan><tspan fill="#6cd49c">"zed"</tspan><tspan fill="#edf0f5">, </tspan><tspan fill="#6cd49c">"0.200"</tspan><tspan fill="#edf0f5">, caps)?</tspan></text>
+    <text x="26" y="416" fill="#edf0f5">}</text>
+  </g>
+</svg>
