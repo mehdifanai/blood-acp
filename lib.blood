@@ -10,6 +10,8 @@ pub enum RpcErrorCode {
     MethodNotFound,
     InvalidParams,
     InternalError,
+    AuthRequired,
+    ResourceNotFound,
 }
 
 pub fn error_code_value(code: RpcErrorCode) -> i64 {
@@ -19,6 +21,8 @@ pub fn error_code_value(code: RpcErrorCode) -> i64 {
         .MethodNotFound => -32601
         .InvalidParams => -32602
         .InternalError => -32603
+        .AuthRequired => -32000
+        .ResourceNotFound => -32002
     }
 }
 
@@ -450,17 +454,26 @@ pub fn encode_authenticate_request(id: u64, method_id: str) -> str {
 }
 
 /// Encode an empty `{}` JSON-RPC 2.0 result frame (e.g. `session/load` or `authenticate`) for either `u64` or string `RequestId`.
-pub fn encode_empty_result_id(id: RequestId) -> str {
+/// Fails with `AcpError.InvalidFrame` on `RequestId.None` because JSON-RPC 2.0 forbids replying to notifications.
+pub fn encode_empty_result_id(id: RequestId) -> str fails { AcpError } {
     let w = std.json.Writer.new()
-    w.object(|mut obj| {
-        obj.field_str("jsonrpc", "2.0")
-        match id {
-            .Num(v) => { obj.field_u64("id", v) }
-            .Str(s) => { obj.field_str("id", s) }
-            .None => { obj.field_null("id") }
+    match id {
+        .None => fail .InvalidFrame { detail: "cannot encode a JSON-RPC result for a notification (RequestId.None)" }
+        .Num(v) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_u64("id", v)
+                obj.field_object("result", |_r| {})
+            })
         }
-        obj.field_object("result", |_r| {})
-    })
+        .Str(s) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_str("id", s)
+                obj.field_object("result", |_r| {})
+            })
+        }
+    }
     w.newline()
     w.finish()
 }
@@ -478,6 +491,28 @@ pub fn encode_error_id(id: RequestId, code: RpcErrorCode, message: str) -> str {
         obj.field_object("error", |mut e| {
             e.field_i64("code", error_code_value(code))
             e.field_str("message", message.clone())
+        })
+    })
+    w.newline()
+    w.finish()
+}
+
+/// Encode an ACP v1 `-32002 ResourceNotFound` JSON-RPC error frame carrying `data.sessionId`.
+pub fn encode_resource_not_found_id(id: RequestId, session_id: str, message: str) -> str {
+    let w = std.json.Writer.new()
+    w.object(|mut obj| {
+        obj.field_str("jsonrpc", "2.0")
+        match id {
+            .Num(v) => { obj.field_u64("id", v) }
+            .Str(s) => { obj.field_str("id", s) }
+            .None => { obj.field_null("id") }
+        }
+        obj.field_object("error", |mut e| {
+            e.field_i64("code", error_code_value(.ResourceNotFound))
+            e.field_str("message", message.clone())
+            e.field_object("data", |mut d| {
+                d.field_str("sessionId", session_id.clone())
+            })
         })
     })
     w.newline()
@@ -2546,13 +2581,6 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
         out.push_str(",\"result\":{\"sessionId\":\"sess_blood_01\"}}\n")
         return 1
     }
-    if mkind == 5 {
-        if !has_id {
-            return 0
-        }
-        write_method_not_found_bytes_idx(b, idx, mut out, mut scratch)
-        return 1
-    }
     if mkind == 6 {
         if !has_id {
             return 0
@@ -2700,7 +2728,7 @@ fn is_abs_path_str(p: str) -> bool {
     if raw[0] == 47 {
         return true
     }
-    if raw.len() >= 2 && raw[0] == 92 && raw[1] == 92 {
+    if raw.len() >= 3 && raw[0] == 92 && raw[1] == 92 && raw[2] != 92 {
         return true
     }
     if raw.len() >= 3 {
@@ -5034,10 +5062,20 @@ test "v0.3.0 string IDs, echo agent capabilities, ACP v1 SDK codecs, tool_call a
         _ => { assert false }
     }
 
-    let ok_str_reply = encode_empty_result_id(.Str("str-99"))
+    let ok_str_reply = encode_empty_result_id(.Str("str-99"))?
     assert ok_str_reply.contains("\"id\":\"str-99\"") && ok_str_reply.contains("\"result\":{}")
+    let ok_none_failed = try {
+        let _ = encode_empty_result_id(.None)?
+        false
+    } catch { _ => true }
+    assert ok_none_failed
+
     let err_str_reply = encode_error_id(.Str("str-99"), .InvalidParams, "bad params")
     assert err_str_reply.contains("\"id\":\"str-99\"") && err_str_reply.contains("-32602")
+    let err_auth_req = encode_error_id(.Str("auth-1"), .AuthRequired, "authentication required")
+    assert err_auth_req.contains("\"id\":\"auth-1\"") && err_auth_req.contains("-32000")
+    let err_res_nf = encode_resource_not_found_id(.Str("ld-404"), "sess_missing", "session not found")
+    assert err_res_nf.contains("\"id\":\"ld-404\"") && err_res_nf.contains("-32002") && err_res_nf.contains("\"sessionId\":\"sess_missing\"")
 
     let init_wire = encode_initialize_result(
         5,
@@ -5075,11 +5113,24 @@ test "v0.3.0 string IDs, echo agent capabilities, ACP v1 SDK codecs, tool_call a
     } catch { _ => true }
     assert ld_rel_failed
 
-    let ld_drv_rel_failed = try {
+    // Root-relative `\foo`, drive-relative `C:foo`, and bare UNC `\\` must fail
+    let ld_root_rel_failed = try {
         let _ = decode_load_session_request("{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"\\\\foo\",\"mcpServers\":[]}}")?
         false
     } catch { _ => true }
+    assert ld_root_rel_failed
+
+    let ld_drv_rel_failed = try {
+        let _ = decode_load_session_request("{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"C:foo\",\"mcpServers\":[]}}")?
+        false
+    } catch { _ => true }
     assert ld_drv_rel_failed
+
+    let ld_bare_unc_failed = try {
+        let _ = decode_load_session_request("{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"\\\\\\\\\",\"mcpServers\":[]}}")?
+        false
+    } catch { _ => true }
+    assert ld_bare_unc_failed
 
     let ld_nomcp_failed = try {
         let _ = decode_load_session_request("{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"/repo\"}}")?

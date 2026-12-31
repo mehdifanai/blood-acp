@@ -73,8 +73,9 @@ const mainFrames = [
   JSON.stringify({ jsonrpc: "2.0", id: "req-init-1", method: "initialize", params: { protocolVersion: 1 } }) + "\n",
   // 2. initialize with escaped string ID
   '{"jsonrpc":"2.0","id":"req-\\"q\\"-\\u0041","method":"initialize","params":{"protocolVersion":1}}\n',
-  // 3. session/load unadvertised (loadSession: false) -> -32601 echoing string ID
+  // 3. session/load unadvertised (loadSession: false) -> -32601 echoing string & numeric IDs
   JSON.stringify({ jsonrpc: "2.0", id: "load-unadv", method: "session/load", params: { sessionId: "sess_01", cwd: "/repo", mcpServers: [] } }) + "\n",
+  JSON.stringify({ jsonrpc: "2.0", id: 502, method: "session/load", params: { sessionId: "sess_01", cwd: "/repo", mcpServers: [] } }) + "\n",
   // 4-5. authenticate unadvertised / empty / missing methodId -> -32602
   JSON.stringify({ jsonrpc: "2.0", id: 501, method: "authenticate", params: { methodId: "token" } }) + "\n",
   JSON.stringify({ jsonrpc: "2.0", id: "auth-empty", method: "authenticate", params: { methodId: "" } }) + "\n",
@@ -143,7 +144,7 @@ check(
 const f2 = byId('req-"q"-A');
 check("2_init_escaped_str_id", f2?.result?.protocolVersion === 1, JSON.stringify(f2));
 
-check("3_session_load_unadvertised_32601", byId("load-unadv")?.error?.code === -32601, JSON.stringify(byId("load-unadv")));
+check("3_session_load_unadvertised_32601", byId("load-unadv")?.error?.code === -32601 && byId(502)?.error?.code === -32601, JSON.stringify([byId("load-unadv"), byId(502)]));
 check("4_authenticate_unadvertised", byId(501)?.error?.code === -32602, JSON.stringify(byId(501)));
 check("5_authenticate_empty_and_missing", byId("auth-empty")?.error?.code === -32602 && byId("auth-missing")?.error?.code === -32602, JSON.stringify([byId("auth-empty"), byId("auth-missing")]));
 
