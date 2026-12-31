@@ -131,10 +131,13 @@ jobs:
           }
           console.log(`stdio smoke test passed (${frames.length} frames)`);
           EOF
-      - name: Benchmark and verify WASM module (acp_dispatch + acp_dispatch_sandbox + acp_check_jail)
+      - name: Build, verify, and benchmark zero-import WASM module (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          node bench/verify_wasm_sandbox.mjs docs/blood_acp.wasm
-          node bench/conformance_v090.mjs docs/blood_acp.wasm
-          node bench/bench_wasm.mjs docs/blood_acp.wasm 2000
+          blood build --release --opt z --lto full --target wasm32-unknown-unknown --emit cdylib -o "$RUNNER_TEMP/blood_acp.wasm" blood_acp_wasm.acp_dispatch
+          test -s "$RUNNER_TEMP/blood_acp.wasm"
+          node bench/verify_wasm_sandbox.mjs "$RUNNER_TEMP/blood_acp.wasm"
+          node bench/conformance_v090.mjs "$RUNNER_TEMP/blood_acp.wasm"
+          node bench/bench_wasm.mjs "$RUNNER_TEMP/blood_acp.wasm" 2000
