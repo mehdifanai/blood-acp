@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>blood-acp — Agent Client Protocol SDK &amp; Live Blood WASM Playground</title>
-  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with camelCase NDJSON framing, algebraic-effect Transport boundaries, and a 45.6 KiB Brotli Blood-compiled WebAssembly playground." />
-  <meta property="og:title" content="blood-acp v0.2.0 — Pure Blood ACP v1 SDK &amp; WASM Playground" />
-  <meta property="og:description" content="45.6 KiB Brotli, 0 host imports, 28× faster cold start than TypeScript &amp; 158× faster than Python." />
+  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with camelCase NDJSON framing, algebraic-effect Transport boundaries, and a 51.3 KiB Brotli Blood-compiled WebAssembly playground." />
+  <meta property="og:title" content="blood-acp v0.2.1 — Pure Blood ACP v1 SDK &amp; WASM Playground" />
+  <meta property="og:description" content="51.3 KiB Brotli, 0 host imports, 6.62 ms native cold start (1.00× vs Rust, 0.87× vs C++20, 28.3× vs TypeScript)." />
   <meta property="og:image" content="https://blood-acp.pages.dev/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="stylesheet" href="styles.css" />
@@ -19,7 +19,7 @@
           <path d="M 494.75 307.36 A 20 20 0 0 1 529.25 307.36 L 648.24 510 A 158 158 0 1 1 375.76 510 Z"></path>
         </svg>
         <span class="brand-name">blood-acp</span>
-        <span class="badge">v0.2.0 · Blood 0.0.28</span>
+        <span class="badge">v0.2.1 · Blood 0.0.28</span>
       </div>
       <nav class="nav" aria-label="Primary">
         <a href="#playground">Playground</a>
@@ -36,13 +36,13 @@
     <section class="intro">
       <h1>Agent Client Protocol v1 in Blood</h1>
       <p class="lead">
-        Pure-Blood JSON-RPC 2.0 NDJSON framing (<span class="stamp">45.6 KiB br</span>, <span class="stamp">28.4× faster start vs TS</span>, <span class="stamp">0 host imports</span>) decoupled behind an explicit algebraic-effect <code>service Transport</code> boundary.
+        Pure-Blood JSON-RPC 2.0 NDJSON framing (<span class="stamp">51.3 KiB br</span>, <span class="stamp">6.62 ms start · 1.00× Rust</span>, <span class="stamp">0 host imports</span>) decoupled behind an explicit algebraic-effect <code>service Transport</code> boundary.
       </p>
       <div class="meta-row">
         <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
-        <span class="meta-item">Binary: <strong>180.4 KiB raw · 59.7 KiB gzip · 45.6 KiB br</strong></span>
-        <span class="meta-item">Native: <strong>291 KiB standalone exe (6.7 ms start)</strong></span>
-        <span class="meta-item">Tests: <strong>8/8 native Blood v0.0.28</strong></span>
+        <span class="meta-item">Binary: <strong>201.6 KiB raw · 67.3 KiB gzip · 51.3 KiB br</strong></span>
+        <span class="meta-item">Native: <strong>290.0 KiB standalone exe (6.62 ms start)</strong></span>
+        <span class="meta-item">Tests: <strong>14/14 native Blood v0.0.28</strong></span>
       </div>
     </section>
 
@@ -125,25 +125,25 @@
         <button id="bench-btn" class="btn-primary" type="button">Run Live Browser Benchmark</button>
       </div>
       <p class="section-note" id="bench-note">
-        Measured via single-pass <code>--opt 3 --lto full</code> Blood v0.0.28 vs. official TypeScript (<code>@agentclientprotocol/sdk 2.16.1</code>) and Python (<code>agent-client-protocol 1.2.0</code>) SDKs on Windows x64. Click above to run 1,000 live WASM iterations per method in your browser.
+        Measured on Intel Core i9-13900KF via <code>--opt 3 --lto full</code> Blood v0.0.28 against Rust 1.89 (<code>-O3 LTO</code>), C++20 <code>clang++ 23.1</code> (<code>-O3 LTO</code>), TypeScript (<code>@agentclientprotocol/sdk 2.16.1</code>), and Python (<code>agent-client-protocol 1.2.0</code>). Click above to run 1,000 live WASM iterations per method in your browser.
       </p>
 
       <div class="bench-strip">
         <div class="bench-stat">
-          <span class="bench-val">45.6 <em>KiB</em></span>
-          <span class="bench-lbl">Brotli WASM (180.4 KiB raw)</span>
+          <span class="bench-val">51.3 <em>KiB</em></span>
+          <span class="bench-lbl">Brotli WASM (201.6 KiB raw)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">6.67 <em>ms</em></span>
-          <span class="bench-lbl">Native start (28.4× vs TS · 158× vs Py)</span>
+          <span class="bench-val">6.62 <em>ms</em></span>
+          <span class="bench-lbl">Native start (1.00× Rust · 28.3× TS)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">16.9<em>k</em>/s</span>
-          <span class="bench-lbl">Live stdio prompt (2.6× vs TS · 12.2× vs Py)</span>
+          <span class="bench-val">17.0<em>k</em>/s</span>
+          <span class="bench-lbl">Stdio prompt (0.94× Rust · 2.66× TS)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">620<em>k</em>/s</span>
-          <span class="bench-lbl">Peak WASM dispatch (1.3 µs p50)</span>
+          <span class="bench-val">449<em>k</em>/s</span>
+          <span class="bench-lbl">Peak WASM dispatch (1.9 µs p50)</span>
         </div>
       </div>
 
@@ -151,27 +151,27 @@
         <div class="bench-row" data-bench="session_cancel">
           <span class="bench-method">session/cancel</span>
           <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
-          <span class="bench-num"><strong>619,909</strong>/s · 1.3 µs p50</span>
+          <span class="bench-num"><strong>448,601</strong>/s · 1.9 µs p50</span>
         </div>
         <div class="bench-row" data-bench="malformed">
           <span class="bench-method">malformed (-32700)</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 57%"></div></div>
-          <span class="bench-num"><strong>350,458</strong>/s · 2.4 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 96%"></div></div>
+          <span class="bench-num"><strong>431,047</strong>/s · 2.0 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_new">
           <span class="bench-method">session/new</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 50%"></div></div>
-          <span class="bench-num"><strong>309,217</strong>/s · 2.7 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 59%"></div></div>
+          <span class="bench-num"><strong>265,714</strong>/s · 3.3 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_prompt">
           <span class="bench-method">session/prompt</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 35%"></div></div>
-          <span class="bench-num"><strong>216,528</strong>/s · 4.0 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 44%"></div></div>
+          <span class="bench-num"><strong>195,258</strong>/s · 4.6 µs p50</span>
         </div>
         <div class="bench-row" data-bench="initialize">
           <span class="bench-method">initialize</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 29%"></div></div>
-          <span class="bench-num"><strong>182,786</strong>/s · 4.4 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 37%"></div></div>
+          <span class="bench-num"><strong>165,343</strong>/s · 5.1 µs p50</span>
         </div>
       </div>
     </section>
@@ -216,14 +216,14 @@
           <text x="740" y="110" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">Mock*Transport (blood test)</text>
 
           <rect x="620" y="144" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--accent)" />
-          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">acp_dispatch (45.6 KiB br WASM)</text>
+          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">acp_dispatch (51.3 KiB br WASM)</text>
         </svg>
       </div>
     </section>
 
     <section id="coverage" class="section">
       <div class="section-head">
-        <h2>ACP v1 Method Coverage &amp; Honest Limits</h2>
+        <h2>ACP v1 Method Coverage &amp; Limitations</h2>
       </div>
       <div class="table-wrap">
         <table>
@@ -231,7 +231,7 @@
             <tr>
               <th>Method</th>
               <th>Wire Direction</th>
-              <th>Status (v0.2.0)</th>
+              <th>Status (v0.2.1)</th>
               <th>Notes</th>
             </tr>
           </thead>
@@ -251,8 +251,8 @@
             <tr>
               <td><code>session/prompt</code></td>
               <td>Client &rarr; Agent</td>
-              <td><span class="pill-ok">implemented</span></td>
-              <td><code>ContentBlock[]</code> text list, returns <code>stopReason</code></td>
+              <td><span class="pill-ok">partial</span></td>
+              <td><code>ContentBlock[]</code> text list, returns <code>stopReason</code> (<code>resource_link</code> planned for v0.3)</td>
             </tr>
             <tr>
               <td><code>session/update</code></td>
@@ -270,7 +270,7 @@
               <td><code>session/load</code>, <code>authenticate</code>, string IDs, <code>resource_link</code></td>
               <td>Client &rarr; Agent</td>
               <td><span class="pill-pending">not yet</span></td>
-              <td>Out of scope for <code>0.2.0</code> pre-alpha (numeric <code>u64</code> IDs &amp; text blocks only)</td>
+              <td>Out of scope for <code>0.2.1</code> pre-alpha (numeric <code>u64</code> IDs &amp; text blocks only)</td>
             </tr>
             <tr>
               <td><code>fs/*</code>, <code>terminal/*</code> callbacks</td>

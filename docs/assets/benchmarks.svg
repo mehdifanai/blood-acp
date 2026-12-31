@@ -1,75 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 456" width="880" height="456">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 510" width="880" height="510">
   <defs>
     <pattern id="bhatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
       <line x1="0" y1="0" x2="0" y2="8" stroke="#1c1a18" stroke-width="1" />
     </pattern>
   </defs>
-  <rect x="0" y="0" width="880" height="456" rx="10" fill="#090909" stroke="#2a2725" stroke-width="1.5" />
+  <rect x="0" y="0" width="880" height="510" rx="10" fill="#090909" stroke="#2a2725" stroke-width="1.5" />
 
-  <!-- Header (generous spacing, zero collision with right pill) -->
-  <text x="32" y="38" fill="#efede7" font-family="Segoe UI, system-ui, sans-serif" font-size="18" font-weight="700">blood-acp v0.2.0 — 4-Language ACP v1 Benchmark Scoreboard</text>
-  <text x="32" y="59" fill="#a6a29a" font-family="Consolas, monospace" font-size="11.5">Host: Intel Core i9-13900KF (win32/x64) · blood 0.0.28 (#905363dd, -O3 LTO, 0 unsafe) · rustc 1.89 (-O3 LTO)</text>
+  <text x="32" y="38" fill="#efede7" font-family="Segoe UI, system-ui, sans-serif" font-size="18" font-weight="700">blood-acp v0.2.1 — 5-Language ACP v1 Benchmark</text>
+  <text x="32" y="59" fill="#a6a29a" font-family="Consolas, monospace" font-size="11.5">Intel Core i9-13900KF (win32/x64) · blood 0.0.28 (#905363dd, -O3 LTO) · rustc 1.89 · clang++ 23.1</text>
 
-  <rect x="652" y="20" width="196" height="28" rx="5" fill="#141312" stroke="#ed2344" />
-  <text x="750" y="38" text-anchor="middle" fill="#ff4157" font-family="Consolas, monospace" font-size="11.5" font-weight="700">45.6 KiB br · 291 KiB exe</text>
+  <rect x="646" y="20" width="202" height="28" rx="5" fill="#141312" stroke="#ed2344" />
+  <text x="747" y="38" text-anchor="middle" fill="#ff4157" font-family="Consolas, monospace" font-size="11.5" font-weight="700">51.3 KiB br · 290.0 KiB exe</text>
 
   <line x1="32" y1="76" x2="848" y2="76" stroke="#2a2725" stroke-width="1" />
 
-  <!-- Panel 1: Live OS Stdio Round-Trip Throughput (100% linear scale: 0 to 18,000 frames/s -> 410px max) -->
-  <text x="32" y="100" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">1. LIVE OS STDIO ROUND-TRIP: session/prompt (1,000 frames · linear scale · higher is better)</text>
-  <rect x="228" y="110" width="422" height="114" rx="4" fill="url(#bhatch)" stroke="#23201e" />
+  <text x="32" y="100" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">1. LIVE OS STDIO ROUND-TRIP: session/prompt (1,000 turns · 2 frames/turn · linear scale · higher is better)</text>
+  <rect x="234" y="110" width="406" height="140" rx="4" fill="url(#bhatch)" stroke="#23201e" />
 
-  <!-- Rust 1.89 stdlib: 16,941 / 18,000 * 410 = 386px -->
-  <text x="32" y="133" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">Rust 1.89 (-O3 LTO, raw)</text>
-  <rect x="234" y="119" width="386" height="18" rx="2" fill="#706b65" />
-  <text x="662" y="133" fill="#efede7" font-family="Consolas, monospace" font-size="12">16,941 /s  (54.0 µs p50)</text>
+  <text x="32" y="133" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">C++20 clang++ (-O3 LTO)</text>
+  <rect x="240" y="119" width="380" height="18" rx="2" fill="#706b65" />
+  <text x="652" y="133" fill="#efede7" font-family="Consolas, monospace" font-size="12">20,571 /s · 42.2 µs (0.83×)</text>
 
-  <!-- blood-acp 0.0.28: 15,096 / 18,000 * 410 = 344px -->
-  <text x="32" y="159" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">blood-acp 0.0.28 (std.json)</text>
-  <rect x="234" y="145" width="344" height="18" rx="2" fill="#ed2344" />
-  <text x="662" y="159" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">15,096 /s  (0.89× vs Rust)</text>
+  <text x="32" y="158" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">Rust 1.89 (-O3 LTO)</text>
+  <rect x="240" y="144" width="336" height="18" rx="2" fill="#5e5953" />
+  <text x="652" y="158" fill="#efede7" font-family="Consolas, monospace" font-size="12">18,179 /s · 47.6 µs (0.94×)</text>
 
-  <!-- TypeScript SDK 2.16.1: 5,814 / 18,000 * 410 = 132px -->
-  <text x="32" y="185" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">TypeScript SDK 2.16 (Node)</text>
-  <rect x="234" y="171" width="132" height="18" rx="2" fill="#46423e" />
-  <text x="662" y="185" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">5,814 /s   (Blood 2.60×)</text>
+  <text x="32" y="183" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">blood-acp (Native 0.2.1)</text>
+  <rect x="240" y="169" width="315" height="18" rx="2" fill="#ed2344" />
+  <text x="652" y="183" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">17,036 /s · 51.1 µs (1.00×)</text>
 
-  <!-- Python SDK 1.2.0: 1,329 / 18,000 * 410 = 30px -->
-  <text x="32" y="211" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">Python SDK 1.2.0 (asyncio)</text>
-  <rect x="234" y="197" width="30" height="18" rx="2" fill="#33302d" />
-  <text x="662" y="211" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">1,329 /s   (Blood 11.4×)</text>
+  <text x="32" y="208" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">TypeScript SDK 2.16 (Node)</text>
+  <rect x="240" y="194" width="118" height="18" rx="2" fill="#46423e" />
+  <text x="652" y="208" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">6,394 /s · 142.7 µs (2.66×)</text>
 
-  <!-- Panel 2: Cold Start to First ACP initialize Reply (100% linear scale: 0 to 1,100 ms -> 410px max) -->
-  <text x="32" y="252" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">2. COLD START TO FIRST ACP initialize REPLY (15-run median · linear scale · lower is better)</text>
-  <rect x="228" y="262" width="422" height="136" rx="4" fill="url(#bhatch)" stroke="#23201e" />
+  <text x="32" y="233" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">Python SDK 1.2.0 (asyncio)</text>
+  <rect x="240" y="219" width="23" height="18" rx="2" fill="#33302d" />
+  <text x="652" y="233" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">1,256 /s · 772.1 µs (13.6×)</text>
 
-  <!-- blood-acp WASM: 0.64 ms -> 2px min visible tick -->
-  <text x="32" y="285" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">blood-acp (WASM in-proc)</text>
-  <rect x="234" y="271" width="3" height="18" rx="1" fill="#ff4157" />
-  <text x="662" y="285" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">0.64 ms   (299× vs TS)</text>
+  <text x="32" y="280" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">2. COLD START TO FIRST initialize RESPONSE (15-run p50 · linear scale · lower is better)</text>
+  <rect x="234" y="290" width="406" height="164" rx="4" fill="url(#bhatch)" stroke="#23201e" />
 
-  <!-- blood-acp Native: 6.75 / 1100 * 410 = 3px (4px crisp tick) -->
-  <text x="32" y="310" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">blood-acp (Native exe)</text>
-  <rect x="234" y="296" width="4" height="18" rx="1" fill="#ed2344" />
-  <text x="662" y="310" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">6.75 ms   (1.04× vs Rust)</text>
+  <text x="32" y="313" fill="#efede7" font-family="Consolas, monospace" font-size="12" font-weight="700">blood-acp (WASM in-proc*)</text>
+  <rect x="240" y="299" width="2" height="18" rx="1" fill="#ff4157" />
+  <text x="652" y="313" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">0.54 ms   (no OS spawn*)</text>
 
-  <!-- Rust 1.89: 7.04 / 1100 * 410 = 4px -->
-  <text x="32" y="335" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">Rust 1.89 (-O3 LTO exe)</text>
-  <rect x="234" y="321" width="4" height="18" rx="1" fill="#706b65" />
-  <text x="662" y="335" fill="#efede7" font-family="Consolas, monospace" font-size="12">7.04 ms   (peer baseline)</text>
+  <text x="32" y="338" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">C++20 clang++ (-O3 LTO)</text>
+  <rect x="240" y="324" width="3" height="18" rx="1" fill="#706b65" />
+  <text x="652" y="338" fill="#efede7" font-family="Consolas, monospace" font-size="12">5.78 ms   (0.87×)</text>
 
-  <!-- TypeScript SDK: 191.5 / 1100 * 410 = 71px -->
-  <text x="32" y="360" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">TypeScript SDK 2.16 (Node)</text>
-  <rect x="234" y="346" width="71" height="18" rx="2" fill="#46423e" />
-  <text x="662" y="360" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">191.50 ms (Blood 28.4×)</text>
+  <text x="32" y="363" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">blood-acp (Native exe)</text>
+  <rect x="240" y="349" width="4" height="18" rx="1" fill="#ed2344" />
+  <text x="652" y="363" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">6.62 ms   (1.00× vs Rust)</text>
 
-  <!-- Python SDK: 1063.55 / 1100 * 410 = 396px -->
-  <text x="32" y="385" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">Python SDK 1.2.0 (asyncio)</text>
-  <rect x="234" y="371" width="396" height="18" rx="2" fill="#33302d" />
-  <text x="662" y="385" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">1,063.55 ms (Blood 158×)</text>
+  <text x="32" y="388" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">Rust 1.89 (-O3 LTO exe)</text>
+  <rect x="240" y="374" width="4" height="18" rx="1" fill="#5e5953" />
+  <text x="652" y="388" fill="#efede7" font-family="Consolas, monospace" font-size="12">6.65 ms   (1.00×)</text>
 
-  <!-- Footer -->
-  <line x1="32" y1="412" x2="848" y2="412" stroke="#2a2725" stroke-width="1" />
-  <text x="32" y="431" fill="#8f8c86" font-family="Consolas, monospace" font-size="11">Convention (blood-benchmarks): &gt;1.00× = Blood faster, &lt;1.00× = Blood slower. Both Blood &amp; Rust stream 2 frames/prompt.</text>
-  <text x="32" y="447" fill="#8f8c86" font-family="Consolas, monospace" font-size="11">Receipt: bench/results/v0.2.0-i9-13900kf.json · Reproduce WASM: node bench/bench_wasm.mjs docs/blood_acp.wasm 10000</text>
+  <text x="32" y="413" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">TypeScript SDK 2.16 (Node)</text>
+  <rect x="240" y="399" width="69" height="18" rx="2" fill="#46423e" />
+  <text x="652" y="413" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">187.37 ms (28.3×)</text>
+
+  <text x="32" y="438" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">Python SDK 1.2.0 (asyncio)</text>
+  <rect x="240" y="424" width="382" height="18" rx="2" fill="#33302d" />
+  <text x="652" y="438" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">1,039.47 ms (157×)</text>
+
+  <line x1="32" y1="466" x2="848" y2="466" stroke="#2a2725" stroke-width="1" />
+  <text x="32" y="485" fill="#8f8c86" font-family="Consolas, monospace" font-size="11">Convention (blood-benchmarks): &gt;1.00× = Blood faster, &lt;1.00× = Blood slower. *WASM in-proc runs inside live Node (no OS spawn).</text>
+  <text x="32" y="501" fill="#8f8c86" font-family="Consolas, monospace" font-size="11">Summary: bench/results/v0.2.1-i9-13900kf.json · Reproduce: node bench/compare_sdks.mjs</text>
 </svg>

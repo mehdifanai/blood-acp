@@ -1,0 +1,71 @@
+{
+  "schema": "blood_acp.bench_summary.v1",
+  "version": "0.2.1",
+  "note": "Curated 5-language benchmark summary combining outputs from node bench/compare_sdks.mjs and node bench/bench_wasm.mjs docs/blood_acp.wasm 10000",
+  "captured_at": "2026-12-31T04:26:55Z",
+  "host": {
+    "cpu": "13th Gen Intel(R) Core(TM) i9-13900KF",
+    "os": "win32/x64",
+    "tier": "local-workstation"
+  },
+  "compilers_and_runtimes": {
+    "blood": "blood 0.0.28 (#905363dd, store vintage #b6a0044a) --release --opt 3 --lto full (0 unsafe, RFC 8259 byte validation + std.json + algebraic effects)",
+    "rust": "rustc 1.89.0 (29483883e) -C opt-level=3 -C lto=fat -C codegen-units=1 -C strip=symbols (stdlib key-value scanner)",
+    "cpp20": "clang++ 23.1.7 (x86_64-pc-windows-msvc) -std=c++20 -O3 -flto -fuse-ld=lld (stdlib key-value scanner, _O_BINARY)",
+    "typescript": "Node.js v24.24.0 + @agentclientprotocol/sdk 2.16.1 (Zod v4 + Web Streams)",
+    "python": "Python 3.15 + agent-client-protocol 1.2.0 (Pydantic v2 + asyncio)"
+  },
+  "convention": "> 1.00x = Blood faster, < 1.00x = Blood slower (latency: rival_p50 / blood_p50; throughput: blood_fps / rival_fps)",
+  "artifacts": {
+    "blood_wasm_brotli_bytes": 52498,
+    "blood_wasm_gzip_bytes": 68927,
+    "blood_wasm_raw_bytes": 206419,
+    "blood_native_exe_bytes": 296960,
+    "rust_stdlib_exe_bytes": 133120,
+    "cpp20_stdlib_exe_bytes": 169984,
+    "typescript_node_modules_bytes": 11824073,
+    "python_site_packages_bytes": 25898733
+  },
+  "cold_start_to_first_initialize_15_runs": [
+    { "target": "blood-acp (WASM in-process)", "p50_ms": 0.54, "mean_ms": 0.60, "min_ms": 0.48, "max_ms": 1.22, "note": "compile + instantiate + first initialize dispatch in running Node v24.24.0 (no OS process spawn)" },
+    { "target": "C++20 clang++ 23.1 (-O3 LTO)", "p50_ms": 5.78, "mean_ms": 5.85, "min_ms": 5.38, "max_ms": 6.51, "blood_ratio": 0.87 },
+    { "target": "blood-acp (Native 0.2.1)", "p50_ms": 6.62, "mean_ms": 6.59, "min_ms": 5.80, "max_ms": 7.23, "blood_ratio": 1.00 },
+    { "target": "Rust 1.89 stdlib (-O3 LTO)", "p50_ms": 6.65, "mean_ms": 6.70, "min_ms": 6.15, "max_ms": 7.30, "blood_ratio": 1.00 },
+    { "target": "TypeScript @agentclientprotocol/sdk 2.16.1", "p50_ms": 187.37, "mean_ms": 187.31, "min_ms": 182.75, "max_ms": 191.17, "blood_ratio": 28.30 },
+    { "target": "Python agent-client-protocol 1.2.0", "p50_ms": 1039.47, "mean_ms": 1038.60, "min_ms": 1026.57, "max_ms": 1050.22, "blood_ratio": 157.02 }
+  ],
+  "stdio_rtt_1000_frames": [
+    {
+      "target": "C++20 clang++ 23.1 (-O3 LTO, stdlib key-value scanner)",
+      "session_new": { "frames_per_sec": 20024, "p50_us": 45.8, "p95_us": 73.1, "blood_ratio": 0.80 },
+      "session_prompt": { "frames_per_sec": 20571, "p50_us": 42.2, "p95_us": 74.3, "blood_ratio": 0.83 }
+    },
+    {
+      "target": "Rust 1.89 stdlib (-O3 LTO, stdlib key-value scanner)",
+      "session_new": { "frames_per_sec": 20167, "p50_us": 45.1, "p95_us": 65.1, "blood_ratio": 0.79 },
+      "session_prompt": { "frames_per_sec": 18179, "p50_us": 47.6, "p95_us": 82.0, "blood_ratio": 0.94 }
+    },
+    {
+      "target": "blood-acp (Native 0.2.1, RFC 8259 + std.json + algebraic effects)",
+      "session_new": { "frames_per_sec": 15997, "p50_us": 54.2, "p95_us": 100.6, "blood_ratio": 1.00 },
+      "session_prompt": { "frames_per_sec": 17036, "p50_us": 51.1, "p95_us": 84.1, "blood_ratio": 1.00 }
+    },
+    {
+      "target": "TypeScript @agentclientprotocol/sdk 2.16.1",
+      "session_new": { "frames_per_sec": 6605, "p50_us": 131.6, "p95_us": 240.6, "blood_ratio": 2.42 },
+      "session_prompt": { "frames_per_sec": 6394, "p50_us": 142.7, "p95_us": 230.2, "blood_ratio": 2.66 }
+    },
+    {
+      "target": "Python agent-client-protocol 1.2.0",
+      "session_new": { "frames_per_sec": 1445, "p50_us": 677.2, "p95_us": 852.3, "blood_ratio": 11.07 },
+      "session_prompt": { "frames_per_sec": 1256, "p50_us": 772.1, "p95_us": 981.2, "blood_ratio": 13.56 }
+    }
+  ],
+  "wasm_in_process_10000_frames": {
+    "session/cancel": { "frames_per_sec": 448601, "p50_us": 1.9, "p95_us": 2.1 },
+    "malformed": { "frames_per_sec": 431047, "p50_us": 2.0, "p95_us": 2.3 },
+    "session/new": { "frames_per_sec": 265714, "p50_us": 3.3, "p95_us": 3.8 },
+    "session/prompt": { "frames_per_sec": 195258, "p50_us": 4.6, "p95_us": 5.4 },
+    "initialize": { "frames_per_sec": 165343, "p50_us": 5.1, "p95_us": 7.0 }
+  }
+}

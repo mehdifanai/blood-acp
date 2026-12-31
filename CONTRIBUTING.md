@@ -11,16 +11,15 @@ Contributions, bug reports, and protocol conformance tests are welcome.
 ```sh
 blood check
 blood test
-blood build blood_acp_wasm.acp_dispatch --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm
+blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 
 ## Roadmap Priorities (`v0.3.0`)
 - String JSON-RPC request IDs (`u64 | str`) alongside numeric IDs.
 - Structured `tool_call`, `plan`, and `resource_link` ACP v1 schemas.
-- Buffered line framing inside `StdioTransport.recv` for arbitrary chunk boundaries.
-- `session/load` and `authenticate` handlers.
+- `session/load`, `authenticate`, and typed reverse Agent→Client effect handlers (`fs/*`, `terminal/*`).
 
 ## Pull Request Guidelines
 - Add a focused unit test in `lib.blood` reproducing any bug or wire-format addition.
-- Keep `blood_acp.wasm` zero-import (`IMPORTS: []`) and verify `docs/` has zero browser console errors.
+- Keep `blood_acp.wasm` zero-import (`0` host imports) and verify `docs/` has zero browser console errors.
 - Disclose limitations honestly in docs and PR descriptions.

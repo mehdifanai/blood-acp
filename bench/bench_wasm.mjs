@@ -78,6 +78,40 @@ const frames = {
   malformed: "{not valid json-rpc",
 };
 
+// Measure 15-run cold start from raw WASM bytes -> compile -> instantiate -> first `initialize` JSON reply
+async function measureWasmColdStartToInit(runs = 15) {
+  const initBytes = enc.encode(frames.initialize);
+  const samples = [];
+  for (let r = 0; r < runs + 1; r++) {
+    const t0 = performance.now();
+    const m = await WebAssembly.compile(wasmBytes);
+    const instance = await WebAssembly.instantiate(m, {});
+    if (instance.exports.__wasm_call_ctors) instance.exports.__wasm_call_ctors();
+    const ex = instance.exports;
+    const inPtr = ex.blood_alloc(initBytes.length, 16) >>> 0;
+    const outPtr = ex.blood_alloc(4096, 16) >>> 0;
+    new Uint8Array(ex.memory.buffer).set(initBytes, inPtr);
+    const n = ex.acp_dispatch(inPtr, initBytes.length, outPtr, 4096);
+    const reply = dec.decode(new Uint8Array(ex.memory.buffer, outPtr, n));
+    ex.blood_free(inPtr, initBytes.length);
+    ex.blood_free(outPtr, 4096);
+    const elapsed = performance.now() - t0;
+    const parsed = JSON.parse(reply);
+    if (!parsed.result || parsed.id !== 1) throw new Error(`Unexpected WASM cold-start reply: ${reply}`);
+    if (r > 0) samples.push(elapsed);
+  }
+  samples.sort((a, b) => a - b);
+  return {
+    runs,
+    p50_ms: Number(samples[Math.floor(runs * 0.5)].toFixed(2)),
+    mean_ms: Number((samples.reduce((s, v) => s + v, 0) / runs).toFixed(2)),
+    min_ms: Number(samples[0].toFixed(2)),
+    max_ms: Number(samples[runs - 1].toFixed(2)),
+  };
+}
+
+const coldStartInit = await measureWasmColdStartToInit(15);
+
 // Warmup
 for (let i = 0; i < 500; i++) {
   for (const payload of Object.values(frames)) {
@@ -124,6 +158,7 @@ console.log(
       host_imports: imports.length,
       compile_ms: Number(compileMs.toFixed(2)),
       instantiate_ms: Number(instantiateMs.toFixed(2)),
+      cold_start_to_first_initialize_15_runs: coldStartInit,
       runtime: `Node ${process.version} (${process.platform}/${process.arch})`,
       benchmarks: results,
     },

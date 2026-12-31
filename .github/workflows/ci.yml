@@ -16,15 +16,19 @@ jobs:
       - name: Install Blood v0.0.28
         run: |
           set -euo pipefail
-          curl -fsSL https://blood-lang.org/install.sh | sh
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
           if [ -x "$HOME/.blood/bin/blood" ]; then
             echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           elif [ -x "$HOME/.local/bin/blood" ]; then
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          else
+            echo "blood binary not found after install.sh" >&2
+            exit 1
           fi
-      - name: Verify Blood compiler, run tests, and benchmark WASM
+      - name: Verify Blood compiler, check package, run tests, and benchmark WASM
         run: |
           set -euo pipefail
           blood --version
+          blood check
           blood test
           node bench/bench_wasm.mjs docs/blood_acp.wasm 2000

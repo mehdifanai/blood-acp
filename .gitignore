@@ -2,3 +2,6 @@ target/
 .blood/
 *.exe
 *.obj
+*.pdb
+*.ilk
+/bench/echo_agent_*
