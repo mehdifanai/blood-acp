@@ -6,7 +6,7 @@
   <img src="docs/assets/logo-dark.svg" alt="blood-acp" width="380" />
 </picture>
 
-A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK (`v0.9.0` pre-1.0) — fused single-pass RFC 8259 framing (`78.2 ns/iter`), `PathJail` workspace enforcement (`std.sys.Fs` + `MemFs`), compile-time algebraic-effect capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`, `AuthCap`, `PermissionCap`), `SessionStore` history replay, `pkg/verify` property proofs, Zed &amp; Neovim (`codecompanion.nvim`) configs, and a `0`-import 3-export standalone WebAssembly build.
+A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK (`v0.9.0` pre-1.0) — fused single-pass RFC 8259 framing (`78.2 ns/iter`), `PathJail` workspace enforcement (`std.sys.Fs` + `MemFs`), compile-time algebraic-effect capability sandboxing (`FsReadCap`, `FsWriteCap`, `TerminalCap`, `AuthCap`, `PermissionCap`), `SessionStore` history replay, `pkg/verify` property checks, Zed &amp; Neovim (`codecompanion.nvim`) configs, and a `0`-import 3-export standalone WebAssembly build.
 
 [Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Effect Sandboxing &amp; PathJail](#why-blood-compile-time-effect-capability-sandboxing--transport-swapping) · [Editor Setup](examples/editors/README.md) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
 
@@ -207,7 +207,7 @@ blood_free(outPtr, 4096);
 | `session/prompt` | Client → Agent | Implemented | Ordered `ContentBlock[]` (`text` + `resource_link` with required `uri` &amp; `name`), returns `stopReason` |
 | `session/update` | Agent → Client | Implemented | `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `current_mode_update` |
 | `session/cancel` | Client → Agent | Implemented | Decoded notification; emits no reply frame per JSON-RPC 2.0 |
-| `fs/*`, `terminal/*` + `PathJail` + `TerminalPolicy` | Agent → Client | Implemented | Compile-time `FsReadCap`/`FsWriteCap`/`TerminalCap`, `std.sys.Fs` + `MemFs` jailed 1-based line/limit read &amp; bounded write, `pkg/verify` 800-trial proofs, and WASM `acp_dispatch_sandbox` + `acp_check_jail` |
+| `fs/*`, `terminal/*` + `PathJail` + `TerminalPolicy` | Agent → Client | Implemented | Compile-time `FsReadCap`/`FsWriteCap`/`TerminalCap`, `std.sys.Fs` + `MemFs` jailed 1-based line/limit read &amp; bounded write, `pkg/verify` 800-trial property checks, and WASM `acp_dispatch_sandbox` + `acp_check_jail` |
 | `v1.0.0` Stabilization | Ecosystem | Planned (`v1.0.0`) | Blood `1.0` ABI stabilization + Go &amp; official Rust ACP crate Linux CI peer comparisons |
 
 ---

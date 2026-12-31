@@ -554,12 +554,21 @@ if (jailBtn && jailInputEl && jailResultEl) {
     const payload = enc.encode(JSON.stringify({ root: "/workspace", path: jailInputEl.value }));
     let inPtr = 0;
     let outPtr = 0;
-    const outCap = 2048;
+    let outCap = 2048;
     try {
       inPtr = e.blood_alloc(payload.length || 1, 16) >>> 0;
       outPtr = e.blood_alloc(outCap, 16) >>> 0;
+      if (!inPtr || !outPtr) throw new Error("blood_alloc returned 0");
       new Uint8Array(e.memory.buffer).set(payload, inPtr);
-      const n = e.acp_check_jail(inPtr, payload.length, outPtr, outCap);
+      let n = e.acp_check_jail(inPtr, payload.length, outPtr, outCap);
+      if (n < 0) {
+        e.blood_free(outPtr, outCap);
+        outPtr = 0;
+        outCap = (-n) + 64;
+        outPtr = e.blood_alloc(outCap, 16) >>> 0;
+        if (!outPtr) throw new Error("blood_alloc retry returned 0");
+        n = e.acp_check_jail(inPtr, payload.length, outPtr, outCap);
+      }
       const raw = n > 0 ? dec.decode(new Uint8Array(e.memory.buffer, outPtr, n)).trim() : "";
       const parsed = raw ? JSON.parse(raw) : null;
       if (parsed?.allowed) {

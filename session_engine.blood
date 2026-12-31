@@ -251,6 +251,8 @@ pub fn decode_permission_outcome_response(line: str) -> PermissionOutcome fails 
     let buf = std.bytes.of_str(trimmed)
     ensure_valid_json_object(buf.view_of())?
     let root = std.json.Cursor.new(buf.view_of())
+    check_jsonrpc_2(root)?
+    check_remote_error(root)?
     let res = try { root.field("result")? } catch { _ => fail .BadJson { detail: "missing result object" } }
     let oc = try { res.field("outcome")? } catch { _ => fail .BadJson { detail: "missing outcome object" } }
     let kind = try { oc.field("outcome")?.as_str()? } catch { _ => fail .BadJson { detail: "missing outcome.outcome string" } }

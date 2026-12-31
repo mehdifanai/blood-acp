@@ -99,8 +99,9 @@ test "v0.9.0 pkg/verify: truncate_terminal_output preserves UTF-8 boundaries and
     }
 }
 
-test "v0.9.0 MemFs real jailed read_text_file (line/limit) & write_text_file + traversal rejection" {
+test "v0.9.0 MemFs real jailed read_text_file (line/limit + u64.MAX) & write_text_file + traversal rejection" {
     provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/workspace")?
         let jail = PathJail {
             root: "/workspace",
             max_read_bytes: 1024,
@@ -123,6 +124,30 @@ test "v0.9.0 MemFs real jailed read_text_file (line/limit) & write_text_file + t
             limit: 2,
         })?
         assert sliced == "line2\nline3\n"
+
+        // Overflow-safety regression: limit = u64.MAX must NOT trap
+        let to_eof = read_text_file_jailed(jail, FsReadTextFileParams {
+            session_id: "s1",
+            path: "/workspace/notes.txt",
+            has_line: true,
+            line: 3,
+            has_limit: true,
+            limit: std.u64.MAX,
+        })?
+        assert to_eof == "line3\nline4\n"
+
+        // Non-trailing-newline preservation
+        assert slice_text_lines("a\nb", true, 2, true, 1) == "b"
+
+        // Fail-closed when jail root does not exist
+        let missing_root_denied = try {
+            let _ = resolve_jailed_path_os("/nonexistent-jail", "/nonexistent-jail/a.txt")?
+            false
+        } catch {
+            AcpError.CapabilityDenied { capability, method: _ } => capability == "PathJail"
+            _ => false
+        }
+        assert missing_root_denied
 
         // Traversal escape rejected fail-closed
         let escaped = try {

@@ -121,25 +121,32 @@ pub fn resolve_jailed_path(root: str, candidate: str) -> str fails { AcpError } 
 }
 
 /// Real OS symlink-aware path jail check via `std.sys.Fs` (`std.path.resolve`) on top of lexical jail.
+/// Always resolves both the workspace root and candidate path (including existing parent prefixes for
+/// not-yet-created files), fails closed on any resolution error, and checks containment using `std.path.host_flavor()`.
 pub fn resolve_jailed_path_os(root: str, candidate: str) -> str needs { std.sys.Fs } fails { AcpError } {
     let lex = resolve_jailed_path(root, candidate)?
     let norm_root = normalize_posix_abs(root)?
-    let real_root = try { std.path.resolve(norm_root)? } catch { _ => norm_root.clone() }
-    let target_exists = try { std.sys.Fs.exists(lex)? } catch { _ => false }
-    if target_exists {
-        let real_target = try { std.path.resolve(lex)? } catch {
-            _ => fail .CapabilityDenied { capability: "PathJail", method: "failed to resolve target path" }
-        }
-        let target_ok = real_target == real_root || real_target.starts_with("${real_root}/")
-        if !target_ok {
-            fail .CapabilityDenied { capability: "PathJail", method: "symlink target escapes workspace jail" }
-        }
-        return real_target
+    let flavor = std.path.host_flavor()
+    let real_root = try { std.path.resolve(norm_root)? } catch {
+        _ => fail .CapabilityDenied { capability: "PathJail", method: "failed to resolve workspace root" }
     }
-    lex
+    let root_exists = try { std.sys.Fs.exists(real_root)? } catch {
+        _ => fail .CapabilityDenied { capability: "PathJail", method: "failed to verify workspace root existence" }
+    }
+    if !root_exists {
+        fail .CapabilityDenied { capability: "PathJail", method: "workspace root does not exist" }
+    }
+    let real_target = try { std.path.resolve(lex)? } catch {
+        _ => fail .CapabilityDenied { capability: "PathJail", method: "failed to resolve target path" }
+    }
+    let target_ok = real_target == real_root || std.path.is_under_in(flavor, real_target, real_root)
+    if !target_ok {
+        fail .CapabilityDenied { capability: "PathJail", method: "resolved path escapes workspace jail" }
+    }
+    real_target
 }
 
-/// Slice a text file according to ACP v1 1-based `line` and `limit` parameters.
+/// Slice a text file according to ACP v1 1-based `line` and `limit` parameters (overflow-safe for `u64.MAX`).
 pub fn slice_text_lines(text: str, has_line: bool, line_1based: u64, has_limit: bool, limit: u64) -> str {
     if !has_line && !has_limit {
         return text.clone()
@@ -149,8 +156,10 @@ pub fn slice_text_lines(text: str, has_line: bool, line_1based: u64, has_limit: 
     if start >= all_lines.len() {
         return ""
     }
+    let rem = all_lines.len() - start
     let end: u64 = if has_limit {
-        if start + limit < all_lines.len() { start + limit } else { all_lines.len() }
+        let take = if limit < rem { limit } else { rem }
+        start + take
     } else {
         all_lines.len()
     }
@@ -164,7 +173,11 @@ pub fn slice_text_lines(text: str, has_line: bool, line_1based: u64, has_limit: 
         idx = idx + 1
     }
     let joined = std.text.join(out_lines, "\n")
-    "${joined}\n"
+    if text.ends_with("\n") {
+        "${joined}\n"
+    } else {
+        joined
+    }
 }
 
 /// Real `std.sys.Fs`-backed jailed text reader (works with live OS disk AND `provide { std.sys.MemFs }`).
@@ -180,16 +193,23 @@ pub fn read_text_file_jailed(jail: PathJail, params: FsReadTextFileParams) -> st
 }
 
 /// Real `std.sys.Fs`-backed jailed text writer (works with live OS disk AND `provide { std.sys.MemFs }`).
+/// Requires `jail.root` to exist; resolves symlinks along all existing ancestor directories before creating
+/// any missing jailed subdirectories or writing bytes.
 pub fn write_text_file_jailed(jail: PathJail, params: FsWriteTextFileParams) -> () needs { std.sys.Fs } fails { AcpError } {
     if params.content.len() > jail.max_write_bytes {
         fail .InvalidFrame { detail: "content exceeds PathJail max_write_bytes (${jail.max_write_bytes})" }
     }
     let safe_path = resolve_jailed_path_os(jail.root, params.path)?
+    let flavor = std.path.host_flavor()
     let norm_root = normalize_posix_abs(jail.root)?
-    let _ = try { std.sys.Fs.make_dir_all(norm_root)? } catch { _ => () }
-    let parent_dir = try { std.path.parent_in(.Posix, safe_path)? } catch { _ => "" }
-    if !parent_dir.is_empty() && (parent_dir == norm_root || parent_dir.starts_with("${norm_root}/")) {
-        let _ = try { std.sys.Fs.make_dir_all(parent_dir)? } catch { _ => () }
+    let real_root = try { std.path.resolve(norm_root)? } catch {
+        _ => fail .CapabilityDenied { capability: "PathJail", method: "failed to resolve workspace root" }
+    }
+    let parent_dir = try { std.path.parent_in(flavor, safe_path)? } catch { _ => "" }
+    if !parent_dir.is_empty() && (parent_dir == real_root || std.path.is_under_in(flavor, parent_dir, real_root)) {
+        try { std.sys.Fs.make_dir_all(parent_dir)? } catch {
+            _ => fail .InvalidFrame { detail: "unable to create parent directory: ${parent_dir}" }
+        }
     }
     try { std.sys.write_text(safe_path, params.content)? } catch {
         _ => fail .InvalidFrame { detail: "unable to write file: ${safe_path}" }
@@ -221,7 +241,8 @@ priv fn has_shell_metachars(s: str) -> bool {
     s.contains(";") || s.contains("|") || s.contains("&") || s.contains("`") || s.contains("$") || s.contains("\n") || s.contains("\r")
 }
 
-/// Validate a `terminal/create` request against `TerminalPolicy` (command allowlist, shell-metachar guard, cwd jail).
+/// Validate a `terminal/create` request against `TerminalPolicy` (application-level executable allowlist,
+/// shell-metachar guard, and workspace `cwd` jail — pair with OS-level process sandboxing for untrusted args/env).
 pub fn validate_terminal_policy(policy: TerminalPolicy, params: TerminalCreateParams) -> str fails { AcpError } {
     if params.command.is_empty() || has_control_or_nul(params.command) || has_shell_metachars(params.command) {
         fail .CapabilityDenied { capability: "TerminalPolicy", method: "command rejected by shell-safety guard" }
@@ -237,6 +258,20 @@ pub fn validate_terminal_policy(policy: TerminalPolicy, params: TerminalCreatePa
     }
     if !allowed {
         fail .CapabilityDenied { capability: "TerminalPolicy", method: "command '${params.command}' not in allowlist" }
+    }
+    let ai: u64 = 0
+    while ai < params.args.len() {
+        if params.args[ai].contains("\0") {
+            fail .CapabilityDenied { capability: "TerminalPolicy", method: "NUL byte rejected in terminal args" }
+        }
+        ai = ai + 1
+    }
+    let ei: u64 = 0
+    while ei < params.env.len() {
+        if params.env[ei].name.contains("\0") || params.env[ei].value.contains("\0") {
+            fail .CapabilityDenied { capability: "TerminalPolicy", method: "NUL byte rejected in terminal env" }
+        }
+        ei = ei + 1
     }
     let safe_cwd = if params.cwd.is_empty() {
         normalize_posix_abs(policy.workspace_root)?
