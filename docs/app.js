@@ -282,6 +282,32 @@ document.getElementById("copy-btn").addEventListener("click", async (e) => {
   }
 });
 
+const copyCliBtn = document.getElementById("copy-cli-btn");
+if (copyCliBtn) {
+  copyCliBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById("cli-snippet").textContent.trim());
+      copyCliBtn.textContent = "Copied";
+    } catch {
+      copyCliBtn.textContent = "Copy failed";
+    }
+    setTimeout(() => { copyCliBtn.textContent = "Copy build"; }, 1400);
+  });
+}
+
+const copyEmbedBtn = document.getElementById("copy-embed-btn");
+if (copyEmbedBtn) {
+  copyEmbedBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById("embed-snippet").textContent.trim());
+      copyEmbedBtn.textContent = "Copied";
+    } catch {
+      copyEmbedBtn.textContent = "Copy failed";
+    }
+    setTimeout(() => { copyEmbedBtn.textContent = "Copy JS embed"; }, 1400);
+  });
+}
+
 themeBtn.addEventListener("click", () => {
   const root = document.documentElement;
   const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
@@ -313,9 +339,12 @@ if (benchBtn) {
           }
           const totalMs = Math.max(0.01, performance.now() - t0);
           lats.sort();
+          const inLen = enc.encode(compact).length;
+          const fps = Math.round(N / (totalMs / 1000));
           measured[k] = {
-            fps: Math.round(N / (totalMs / 1000)),
+            fps,
             meanUs: (totalMs * 1000) / N,
+            mbPerSec: (fps * inLen) / 1e6,
           };
         }
         const maxFps = Math.max(...Object.values(measured).map((m) => m.fps), 1);
@@ -325,7 +354,7 @@ if (benchBtn) {
           const m = measured[k];
           const pct = Math.max(8, Math.round((m.fps / maxFps) * 100));
           row.querySelector(".bench-fill").style.width = `${pct}%`;
-          row.querySelector(".bench-num").innerHTML = `<strong>${m.fps.toLocaleString()}</strong>/s · ${m.meanUs.toFixed(1)} µs avg`;
+          row.querySelector(".bench-num").innerHTML = `<strong>${m.fps.toLocaleString()}</strong>/s · ${m.meanUs.toFixed(1)} µs · ${m.mbPerSec.toFixed(0)} MB/s`;
         }
         benchNote.textContent = `Live browser result (${N.toLocaleString()} frames × 5 methods executed inside blood_acp.wasm on this tab). Reproducible CLI suite: node bench/bench_wasm.mjs.`;
       } catch (err) {

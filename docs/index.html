@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>blood-acp — Agent Client Protocol SDK &amp; Live Blood WASM Playground</title>
-  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 NDJSON framing, algebraic-effect Transport boundaries, and a 23.1 KiB Brotli Blood-compiled WebAssembly playground." />
-  <meta property="og:title" content="blood-acp v0.2.2 — Pure Blood ACP v1 SDK &amp; WASM Playground" />
-  <meta property="og:description" content="23.1 KiB Brotli, 0 host imports, 57/57 strict-profile conformance, 2.07 ms macOS / 5.75 ms Windows cold start, 3.29M frames/s macOS pipe throughput." />
+  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with an 82 ns/iter fused RFC 8259 engine, algebraic-effect Transport boundaries, and a 23.4 KiB Brotli zero-import WebAssembly playground." />
+  <meta property="og:title" content="blood-acp v0.2.3 — Pure Blood ACP v1 SDK &amp; WASM Playground" />
+  <meta property="og:description" content="82.3 ns/iter (1,714 MB/s), 23.4 KiB Brotli WASM with 0 host imports, 57/57 strict conformance, 1.29M/s Win pipe (1.02x Rust), 3.32M/s macOS pipe (2.02x serde_json)." />
   <meta property="og:image" content="https://blood-acp.pages.dev/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -20,7 +20,7 @@
           <path fill-rule="evenodd" d="M 29.86 5.23 A 2.49 2.49 0 0 1 34.14 5.23 L 48.93 30.42 A 19.64 19.64 0 1 1 15.07 30.42 Z M 19.57 38.25 L 24.05 33.77 L 34.98 33.77 L 34.98 28.8 L 44.43 38.25 Z M 44.43 41.97 L 39.95 46.45 L 29.02 46.45 L 29.02 51.42 L 19.57 41.97 Z" />
         </svg>
         <span class="brand-name">blood-acp</span>
-        <span class="badge">v0.2.2 · Blood 0.0.28</span>
+        <span class="badge">v0.2.3 · Blood 0.0.28</span>
       </div>
       <nav class="nav" aria-label="Primary">
         <a href="#playground">Playground</a>
@@ -37,13 +37,20 @@
     <section class="intro">
       <h1>Agent Client Protocol v1 in Blood</h1>
       <p class="lead">
-        Pure-Blood JSON-RPC 2.0 NDJSON framing (<span class="stamp">23.1 KiB br</span>, <span class="stamp">2.07 ms macOS · 5.75 ms Win</span>, <span class="stamp">0 host imports</span>) with client I/O decoupled behind an explicit algebraic-effect <code>service Transport</code> boundary.
+        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">82.3 ns/iter</span>, <span class="stamp">23.4 KiB br</span>, <span class="stamp">0 host imports</span>) with client I/O decoupled behind an algebraic-effect <code>service Transport</code> boundary.
       </p>
       <div class="meta-row">
         <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
-        <span class="meta-item">Binary: <strong>80.6 KiB raw · 28.5 KiB gzip · 23.1 KiB br</strong></span>
-        <span class="meta-item">Native: <strong>205.0 KiB Win / 229.1 KiB macOS arm64</strong></span>
-        <span class="meta-item">Tests: <strong>16/16 Blood + 57/57 strict-profile conformance</strong></span>
+        <span class="meta-item">Binary: <strong>81.1 KiB raw · 28.8 KiB gzip · 23.4 KiB br</strong></span>
+        <span class="meta-item">Native: <strong>203.0 KiB Win / 213.0 KiB macOS arm64</strong></span>
+        <span class="meta-item">Tests: <strong>16/16 Blood + 57/57 strict conformance</strong></span>
+      </div>
+      <div class="quickstart-bar">
+        <code id="cli-snippet" class="quickstart-code">blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood</code>
+        <div class="quickstart-actions">
+          <button id="copy-cli-btn" class="btn-ghost" type="button">Copy build</button>
+          <a href="#benchmarks" class="btn-primary btn-anchor">Benchmarks</a>
+        </div>
       </div>
     </section>
 
@@ -122,29 +129,29 @@
 
     <section id="benchmarks" class="section">
       <div class="section-head">
-        <h2>Measured WASM Benchmarks</h2>
+        <h2>Measured Benchmarks</h2>
         <button id="bench-btn" class="btn-primary" type="button">Run Live Browser Benchmark</button>
       </div>
       <p class="section-note" id="bench-note">
-        Fused single-pass RFC 8259 engine (<code>57/57</code> conformant, <code>0</code> steady-state allocs) vs C++20, Rust, TypeScript &amp; Python. <a href="https://github.com/mehdifanai/blood-acp/blob/main/bench/README.md" target="_blank" rel="noopener">Full cross-OS methodology &rarr;</a>
+        Fused single-pass RFC 8259 engine (<code>57/57</code> conformant, <code>0</code> steady-state allocs) benchmarked against C++20, Rust, TypeScript &amp; Python. <a href="https://github.com/mehdifanai/blood-acp/blob/main/bench/README.md" target="_blank" rel="noopener">Full cross-OS methodology &rarr;</a>
       </p>
 
       <div class="bench-strip">
         <div class="bench-stat">
-          <span class="bench-val">23.1 <em>KiB</em></span>
-          <span class="bench-lbl">Brotli WASM (80.6 KiB raw · 0 imports)</span>
+          <span class="bench-val">82.3 <em>ns</em></span>
+          <span class="bench-lbl">Windows blood bench (1,714 MB/s · 88.1 ns macOS)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">5.75 <em>ms</em></span>
-          <span class="bench-lbl">Windows x64 start (1.07× Rust · 2.07 ms macOS)</span>
+          <span class="bench-val">23.4 <em>KiB</em></span>
+          <span class="bench-lbl">Brotli WASM (0 imports · 1.18M–2.24M/s prompt)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">3.29<em>M</em>/s</span>
-          <span class="bench-lbl">macOS arm64 pipe (2.07× serde · 0.89× C++20)</span>
+          <span class="bench-val">3.53 <em>ms</em></span>
+          <span class="bench-lbl">Windows x64 start (1.09× Rust · 1.65 ms macOS)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">91.5 <em>ns</em></span>
-          <span class="bench-lbl">macOS blood bench (184 ns Win x64)</span>
+          <span class="bench-val">3.32 <em>M/s</em></span>
+          <span class="bench-lbl">macOS 50k pipe (2.02× serde · 1.29M/s Win pipe)</span>
         </div>
       </div>
 
@@ -152,37 +159,43 @@
         <div class="bench-row" data-bench="malformed">
           <span class="bench-method">malformed (-32700)</span>
           <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
-          <span class="bench-num"><strong>614,787</strong>/s · 1.4 µs p50</span>
+          <span class="bench-num"><strong>1,589,977</strong>/s · 0.5 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_new">
           <span class="bench-method">session/new</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 88%"></div></div>
-          <span class="bench-num"><strong>537,970</strong>/s · 1.5 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 92%"></div></div>
+          <span class="bench-num"><strong>1,467,761</strong>/s · 0.6 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_prompt">
           <span class="bench-method">session/prompt</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 83%"></div></div>
-          <span class="bench-num"><strong>513,144</strong>/s · 1.6 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 74%"></div></div>
+          <span class="bench-num"><strong>1,183,460</strong>/s · 0.7 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_cancel">
           <span class="bench-method">session/cancel</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 77%"></div></div>
-          <span class="bench-num"><strong>473,308</strong>/s · 1.3 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 71%"></div></div>
+          <span class="bench-num"><strong>1,128,019</strong>/s · 0.5 µs p50</span>
         </div>
         <div class="bench-row" data-bench="initialize">
           <span class="bench-method">initialize</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 76%"></div></div>
-          <span class="bench-num"><strong>466,938</strong>/s · 1.7 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 64%"></div></div>
+          <span class="bench-num"><strong>1,012,023</strong>/s · 0.8 µs p50</span>
         </div>
       </div>
+
+      <figure class="bench-chart">
+        <img src="assets/benchmarks.svg" alt="Cross-OS blood-acp v0.2.3 throughput and cold start benchmark comparison against C++20, Rust stdlib, Rust serde_json, TypeScript SDK, and Python SDK" loading="lazy" />
+        <figcaption>Live OS stdio benchmarks across macOS arm64 and Windows x64 (all compiled peers verified <code>57/57</code> strict-profile conformant, <code>-O3 LTO</code>). <a href="https://github.com/mehdifanai/blood-acp/blob/main/bench/README.md" target="_blank" rel="noopener">Inspect raw JSON &amp; reproduction steps &rarr;</a></figcaption>
+      </figure>
     </section>
 
     <section id="effects" class="section">
       <div class="section-head">
-        <h2>Algebraic-Effect Transport Boundary</h2>
+        <h2>Algebraic-Effect Transport &amp; Zero-Import WASM</h2>
+        <button id="copy-embed-btn" class="btn-ghost" type="button">Copy JS embed</button>
       </div>
       <p class="section-note">
-        The same <code>initialize_handshake</code>, <code>new_session</code>, and <code>send_prompt</code> logic runs unmodified over stdin/stdout in production and over pure in-memory layers in <code>blood test</code>.
+        The same <code>client_initialize</code>, <code>client_new_session</code>, and <code>client_send_prompt</code> logic runs unmodified over stdin/stdout in production and over pure in-memory layers in <code>blood test</code>—while <code>blood_acp.wasm</code> drops into any JS runtime with zero imports.
       </p>
 
       <div class="svg-frame" role="img" aria-label="Diagram showing ACP client handlers calling service Transport, backed by StdioTransport, MockTransport, or a custom Transport layer.">
@@ -220,64 +233,75 @@
           <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">CustomTransport (user layer)</text>
         </svg>
       </div>
+
+      <pre id="embed-snippet" class="embed-box"><code>const { instance } = await WebAssembly.instantiateStreaming(fetch("blood_acp.wasm"), {});
+instance.exports.__wasm_call_ctors?.();
+const { memory, blood_alloc, blood_free, acp_dispatch } = instance.exports;
+const input = new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}');
+const inPtr = blood_alloc(input.length, 16) &gt;&gt;&gt; 0, outPtr = blood_alloc(4096, 16) &gt;&gt;&gt; 0;
+new Uint8Array(memory.buffer).set(input, inPtr);
+const n = acp_dispatch(inPtr, input.length, outPtr, 4096);
+if (n &lt; 0) throw new Error(`output buffer too small (need ${-n} bytes)`);
+console.log(new TextDecoder().decode(new Uint8Array(memory.buffer, outPtr, n)));
+blood_free(inPtr, input.length); blood_free(outPtr, 4096);</code></pre>
     </section>
 
     <section id="coverage" class="section">
       <div class="section-head">
         <h2>ACP v1 Method Coverage &amp; Limitations</h2>
       </div>
-      <div class="table-wrap">
-        <table>
+      <div class="table-wrap coverage-wrap">
+        <table class="coverage-table">
           <thead>
             <tr>
               <th>Method</th>
               <th>Wire Direction</th>
-              <th>Status (v0.2.2)</th>
+              <th>Status (v0.2.3)</th>
               <th>Notes</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><code>initialize</code></td>
-              <td>Client &rarr; Agent</td>
-              <td><span class="pill-ok">implemented</span></td>
-              <td><code>protocolVersion</code>, <code>clientCapabilities.fs</code>, <code>clientInfo</code>, <code>agentInfo</code></td>
+              <td data-label="Method"><code>initialize</code></td>
+              <td data-label="Direction">Client &rarr; Agent</td>
+              <td data-label="Status"><span class="pill-ok">implemented</span></td>
+              <td data-label="Notes"><code>protocolVersion</code>, <code>clientCapabilities.fs</code>, <code>clientInfo</code>, <code>agentInfo</code></td>
             </tr>
             <tr>
-              <td><code>session/new</code></td>
-              <td>Client &rarr; Agent</td>
-              <td><span class="pill-ok">implemented</span></td>
-              <td><code>cwd</code>, <code>mcpServers</code> count, returns <code>sessionId</code></td>
+              <td data-label="Method"><code>session/new</code></td>
+              <td data-label="Direction">Client &rarr; Agent</td>
+              <td data-label="Status"><span class="pill-ok">implemented</span></td>
+              <td data-label="Notes"><code>cwd</code>, <code>mcpServers</code> count, returns <code>sessionId</code></td>
             </tr>
             <tr>
-              <td><code>session/prompt</code></td>
-              <td>Client &rarr; Agent</td>
-              <td><span class="pill-ok">partial</span></td>
-              <td><code>ContentBlock[]</code> text list, returns <code>stopReason</code> (<code>resource_link</code> planned for v0.3)</td>
+              <td data-label="Method"><code>session/prompt</code></td>
+              <td data-label="Direction">Client &rarr; Agent</td>
+              <td data-label="Status"><span class="pill-ok">partial</span></td>
+              <td data-label="Notes"><code>ContentBlock[]</code> text list, returns <code>stopReason</code> (<code>resource_link</code> planned for v0.3)</td>
             </tr>
             <tr>
-              <td><code>session/update</code></td>
-              <td>Agent &rarr; Client</td>
-              <td><span class="pill-ok">partial</span></td>
-              <td>Streams <code>agent_message_chunk</code> and <code>agent_thought_chunk</code> (<code>tool_call</code> &amp; <code>plan</code> planned for v0.3)</td>
+              <td data-label="Method"><code>session/update</code></td>
+              <td data-label="Direction">Agent &rarr; Client</td>
+              <td data-label="Status"><span class="pill-ok">partial</span></td>
+              <td data-label="Notes">Streams <code>agent_message_chunk</code> and <code>agent_thought_chunk</code> (<code>tool_call</code> &amp; <code>plan</code> planned for v0.3)</td>
             </tr>
             <tr>
-              <td><code>session/cancel</code></td>
-              <td>Client &rarr; Agent</td>
-              <td><span class="pill-ok">implemented</span></td>
-              <td>Notification decoded; no reply frame emitted</td>
+              <td data-label="Method"><code>session/cancel</code></td>
+              <td data-label="Direction">Client &rarr; Agent</td>
+              <td data-label="Status"><span class="pill-ok">implemented</span></td>
+              <td data-label="Notes">Notification decoded; no reply frame emitted</td>
             </tr>
             <tr>
-              <td><code>session/load</code>, <code>authenticate</code>, string IDs, <code>resource_link</code></td>
-              <td>Client &rarr; Agent</td>
-              <td><span class="pill-pending">not yet</span></td>
-              <td>Out of scope for <code>0.2.2</code> pre-alpha (numeric <code>u64</code> IDs &amp; text blocks only)</td>
+              <td data-label="Method"><code>session/load</code>, <code>authenticate</code>, string IDs, <code>resource_link</code></td>
+              <td data-label="Direction">Client &rarr; Agent</td>
+              <td data-label="Status"><span class="pill-pending">not yet</span></td>
+              <td data-label="Notes">Out of scope for <code>0.2.3</code> pre-alpha (numeric <code>u64</code> IDs &amp; text blocks only)</td>
             </tr>
             <tr>
-              <td><code>fs/*</code>, <code>terminal/*</code> callbacks</td>
-              <td>Agent &rarr; Client</td>
-              <td><span class="pill-pending">not yet</span></td>
-              <td>Transport layer handles echo agent only</td>
+              <td data-label="Method"><code>fs/*</code>, <code>terminal/*</code> callbacks</td>
+              <td data-label="Direction">Agent &rarr; Client</td>
+              <td data-label="Status"><span class="pill-pending">not yet</span></td>
+              <td data-label="Notes">Transport layer handles echo agent only</td>
             </tr>
           </tbody>
         </table>
