@@ -71,9 +71,16 @@ pub struct AgentCapabilities {
 }
 
 @derive(Show)
+pub struct AuthMethod {
+    pub id: str,
+    pub name: str,
+}
+
+@derive(Show)
 pub struct InitializeResult {
     pub protocol_version: u64,
     pub agent_capabilities: AgentCapabilities,
+    pub auth_methods: Vec<AuthMethod>,
     pub agent_info: PeerInfo,
 }
 
@@ -100,10 +107,16 @@ pub struct ResourceLinkBlock {
 }
 
 @derive(Show)
+pub enum PromptContentBlock {
+    Text { text: str },
+    ResourceLink { uri: str, name: str },
+}
+
+@derive(Show)
 pub struct PromptParams {
     pub session_id: str,
     pub prompt: Vec<TextContentBlock>,
-    pub resource_links: Vec<ResourceLinkBlock>,
+    pub content_blocks: Vec<PromptContentBlock>,
 }
 
 @derive(Show)
@@ -130,12 +143,14 @@ pub struct AuthenticateParams {
 
 @derive(Copy, Show)
 pub enum SessionUpdateKind {
+    UserMessageChunk,
     AgentMessageChunk,
     AgentThoughtChunk,
 }
 
 pub fn update_kind_wire(kind: SessionUpdateKind) -> str {
     match kind {
+        .UserMessageChunk => "user_message_chunk"
         .AgentMessageChunk => "agent_message_chunk"
         .AgentThoughtChunk => "agent_thought_chunk"
     }
@@ -178,11 +193,15 @@ pub struct SessionUpdateParams {
 }
 
 @derive(Show)
+pub enum RequestId {
+    None,
+    Num(u64),
+    Str(str),
+}
+
+@derive(Show)
 pub struct DecodedEnvelope {
-    pub id: u64,
-    pub id_str: str,
-    pub id_is_str: bool,
-    pub has_id: bool,
+    pub request_id: RequestId,
     pub method: str,
 }
 
@@ -284,6 +303,17 @@ pub fn encode_initialize_result(id: u64, result: InitializeResult) -> str {
                     pc.field_bool("image", result.agent_capabilities.prompt_capabilities.image)
                     pc.field_bool("embeddedContext", result.agent_capabilities.prompt_capabilities.embedded_context)
                 })
+            })
+            r.field_array("authMethods", |mut arr| {
+                let i: u64 = 0
+                while i < result.auth_methods.len() {
+                    let m = result.auth_methods[i]
+                    arr.object(|mut item| {
+                        item.field_str("id", m.id.clone())
+                        item.field_str("name", m.name.clone())
+                    })
+                    i += 1
+                }
             })
             r.field_object("agentInfo", |mut info| {
                 info.field_str("name", result.agent_info.name.clone())
@@ -888,9 +918,6 @@ priv struct KeyStack {
     top: u64,
     ov_hashes: std.Vec<u64>,
     ov_spans: std.Vec<u64>,
-    has_session: bool,
-    history_frames: std.bytes.Bytes,
-    history_count: u64,
 }
 
 @inline
@@ -901,9 +928,6 @@ priv fn new_key_stack() -> KeyStack {
         top: 0,
         ov_hashes: std.Vec.new(),
         ov_spans: std.Vec.new(),
-        has_session: false,
-        history_frames: std.bytes.Bytes.new(),
-        history_count: 0,
     }
 }
 
@@ -1465,7 +1489,7 @@ priv struct FusedRpcIndex {
     seen_proto_ok: bool,
     bad_init: bool,
     seen_cwd_ok: bool,
-    seen_cwd_non_empty: bool,
+    seen_cwd_abs: bool,
     seen_mcp_array: bool,
     bad_new: bool,
     seen_sess_ok: bool,
@@ -1499,7 +1523,7 @@ priv fn empty_fused_rpc_index() -> FusedRpcIndex {
         seen_proto_ok: false,
         bad_init: false,
         seen_cwd_ok: false,
-        seen_cwd_non_empty: false,
+        seen_cwd_abs: false,
         seen_mcp_array: false,
         bad_new: false,
         seen_sess_ok: false,
@@ -1968,8 +1992,8 @@ priv fn scan_params_object_fused(b: [u8], start: u64, mut idx: FusedRpcIndex, mu
                 }
                 ve = se
                 idx.seen_cwd_ok = true
-                if sesc || se > vs + 2 {
-                    idx.seen_cwd_non_empty = true
+                if is_abs_json_path_span(b, vs, se, sesc) {
+                    idx.seen_cwd_abs = true
                 }
             } else {
                 let (vo, vse) = scan_json_val_checked(b, vs, 2, mut ks)
@@ -2021,15 +2045,15 @@ priv fn scan_params_object_fused(b: [u8], start: u64, mut idx: FusedRpcIndex, mu
             }
         } else if ptag == 8 {
             if b[vs] == 34 {
-                let (so, se, _) = scan_json_str_span(b, vs)
+                let (so, se, sesc) = scan_json_str_span(b, vs)
                 if !so {
                     return (false, se)
                 }
                 ve = se
-                if json_key_equals_ascii(b, vs, se, b"token") {
-                    idx.seen_method_id_ok = true
-                } else {
+                if !sesc && se == vs + 2 {
                     idx.bad_auth = true
+                } else {
+                    idx.seen_method_id_ok = true
                 }
             } else {
                 let (vo, vse) = scan_json_val_checked(b, vs, 2, mut ks)
@@ -2451,7 +2475,6 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
         let sess_span = idx.sess_span
         let has_text = !idx.first_is_res_link
         let payload_span = idx.first_text_span
-        let update_start = out.len()
         if has_text && idx.id_valid_u64 && !sess_span.has_escape && !payload_span.has_escape {
             let sess_slice = b[sess_span.start..sess_span.end]
             let text_slice = b[payload_span.start + 1..payload_span.end - 1]
@@ -2460,16 +2483,7 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
             out.push_bytes(sess_slice)
             out.push_bytes(b",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"echo(blood-acp): ")
             out.push_bytes(text_slice)
-            out.push_bytes(b"\"}}}}\n")
-            if ks.has_session && json_span_equals_ascii(b, sess_span, b"sess_blood_01") {
-                let update_end = out.len()
-                let ulen = update_end - update_start
-                if ks.history_frames.len() + ulen <= 65536 {
-                    ks.history_frames.push_bytes(out.view_of()[update_start..update_end])
-                    ks.history_count += 1
-                }
-            }
-            out.push_bytes(b"{\"jsonrpc\":\"2.0\",\"id\":")
+            out.push_bytes(b"\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":")
             push_u64_fast(mut out, idx.id_val)
             out.push_bytes(b",\"result\":{\"stopReason\":\"end_turn\"}}\n")
             return 2
@@ -2487,24 +2501,15 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
             out.push_str(",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"")
             out.push_str(prefix)
             out.push_bytes(b[payload_span.start + 1..payload_span.end - 1])
-            out.push_str("\"}}}}\n")
+            out.push_str("\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":")
         } else {
             out.push_str(",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":")
             scratch.clear()
             scratch.push_str(prefix)
             unescape_json_str_append(b, payload_span.start, payload_span.end, mut scratch)
             std.json.push_str_bytes(mut out, scratch.view_of())
-            out.push_str("}}}}\n")
+            out.push_str("}}}}\n{\"jsonrpc\":\"2.0\",\"id\":")
         }
-        if ks.has_session && json_span_equals_ascii(b, sess_span, b"sess_blood_01") {
-            let update_end = out.len()
-            let ulen = update_end - update_start
-            if ks.history_frames.len() + ulen <= 65536 {
-                ks.history_frames.push_bytes(out.view_of()[update_start..update_end])
-                ks.history_count += 1
-            }
-        }
-        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
         push_rpc_id(b, idx, mut out, mut scratch)
         out.push_str(",\"result\":{\"stopReason\":\"end_turn\"}}\n")
         return 2
@@ -2517,11 +2522,6 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
             write_error_bytes_idx(b, idx, .InvalidParams, "invalid or missing session/new params", mut out, mut scratch)
             return 1
         }
-        ks.has_session = true
-        if !ks.history_frames.is_empty() {
-            ks.history_frames.clear()
-        }
-        ks.history_count = 0
         out.reserve(84)
         out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
         push_rpc_id(b, idx, mut out, mut scratch)
@@ -2533,36 +2533,22 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
             return 0
         }
         let sess_non_empty = idx.seen_sess_ok && !idx.bad_sess_id && (idx.sess_span.has_escape || idx.sess_span.end > idx.sess_span.start + 2)
-        if !idx.params_is_obj || !sess_non_empty || !idx.seen_cwd_non_empty || !idx.seen_mcp_array || idx.bad_new {
-            write_error_bytes_idx(b, idx, .InvalidParams, "invalid or missing session/load params (require non-empty sessionId, non-empty cwd, and mcpServers array)", mut out, mut scratch)
+        if !idx.params_is_obj || !sess_non_empty || !idx.seen_cwd_abs || !idx.seen_mcp_array || idx.bad_new {
+            write_error_bytes_idx(b, idx, .InvalidParams, "invalid or missing session/load params (require non-empty sessionId, absolute cwd, and mcpServers array)", mut out, mut scratch)
             return 1
         }
-        if !ks.has_session || !json_span_equals_ascii(b, idx.sess_span, b"sess_blood_01") {
-            write_error_bytes_idx(b, idx, .SessionNotFound, "session not found", mut out, mut scratch)
-            return 1
-        }
-        let replayed = ks.history_count
-        out.reserve(ks.history_frames.len() + 64)
-        if !ks.history_frames.is_empty() {
-            out.push_bytes(ks.history_frames.view_of())
-        }
-        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
-        push_rpc_id(b, idx, mut out, mut scratch)
-        out.push_str(",\"result\":{}}\n")
-        return replayed + 1
+        write_error_bytes_idx(b, idx, .SessionNotFound, "session/load not supported by stateless echo agent (agentCapabilities.loadSession is false)", mut out, mut scratch)
+        return 1
     }
     if mkind == 6 {
         if !has_id {
             return 0
         }
         if !idx.params_is_obj || !idx.seen_method_id_ok || idx.bad_auth {
-            write_error_bytes_idx(b, idx, .InvalidParams, "unknown or invalid authenticate methodId (advertised: token)", mut out, mut scratch)
+            write_error_bytes_idx(b, idx, .InvalidParams, "invalid or missing authenticate methodId", mut out, mut scratch)
             return 1
         }
-        out.reserve(64)
-        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
-        push_rpc_id(b, idx, mut out, mut scratch)
-        out.push_str(",\"result\":{}}\n")
+        write_error_bytes_idx(b, idx, .InvalidParams, "unadvertised authenticate methodId (stateless echo agent advertises authMethods: [])", mut out, mut scratch)
         return 1
     }
     if mkind == 1 {
@@ -2573,12 +2559,12 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
             write_error_bytes_idx(b, idx, .InvalidParams, "invalid or missing initialize params", mut out, mut scratch)
             return 1
         }
-        out.reserve(272 + agent_name.len() + agent_version.len())
+        out.reserve(240 + agent_name.len() + agent_version.len())
         out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
         push_rpc_id(b, idx, mut out, mut scratch)
         out.push_str(",\"result\":{\"protocolVersion\":")
         push_u64_fast(mut out, PROTOCOL_VERSION)
-        out.push_str(",\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false,\"embeddedContext\":false}},\"authMethods\":[{\"id\":\"token\",\"name\":\"API Token\"}],\"agentInfo\":{\"name\":")
+        out.push_str(",\"agentCapabilities\":{\"loadSession\":false,\"promptCapabilities\":{\"image\":false,\"embeddedContext\":false}},\"authMethods\":[],\"agentInfo\":{\"name\":")
         std.json.push_str(mut out, agent_name)
         out.push_str(",\"version\":")
         std.json.push_str(mut out, agent_version)
@@ -2693,7 +2679,65 @@ fn extract_top_level_raw_id_token(b: [u8]) -> (bool, str, bool) {
     }
 }
 
-fn parse_request_id(root: std.json.Cursor, raw_bytes: [u8]) -> (u64, str, bool, bool) fails { AcpError } {
+@inline
+priv fn is_abs_json_path_span(b: [u8], vs: u64, ve: u64, esc: bool) -> bool {
+    if ve <= vs + 2 {
+        return false
+    }
+    let end_excl = ve - 1
+    if !esc {
+        let c0 = b[vs + 1]
+        if c0 == 47 || c0 == 92 {
+            return true
+        }
+        if ve - vs >= 5 {
+            let is_alpha = (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)
+            let c1 = b[vs + 2]
+            let c2 = b[vs + 3]
+            if is_alpha && c1 == 58 && (c2 == 47 || c2 == 92) {
+                return true
+            }
+        }
+        return false
+    }
+    let (ok0, cp0, n1) = next_decoded_ascii_byte(b, vs + 1, end_excl)
+    if !ok0 {
+        return false
+    }
+    if cp0 == 47 || cp0 == 92 {
+        return true
+    }
+    let is_alpha = (cp0 >= 65 && cp0 <= 90) || (cp0 >= 97 && cp0 <= 122)
+    if !is_alpha {
+        return false
+    }
+    let (ok1, cp1, n2) = next_decoded_ascii_byte(b, n1, end_excl)
+    if !ok1 || cp1 != 58 {
+        return false
+    }
+    let (ok2, cp2, _) = next_decoded_ascii_byte(b, n2, end_excl)
+    ok2 && (cp2 == 47 || cp2 == 92)
+}
+
+fn is_abs_path_str(p: str) -> bool {
+    let raw: [u8] = p
+    if raw.len() == 0 {
+        return false
+    }
+    if raw[0] == 47 || raw[0] == 92 {
+        return true
+    }
+    if raw.len() >= 3 {
+        let c0 = raw[0]
+        let is_alpha = (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)
+        if is_alpha && raw[1] == 58 && (raw[2] == 47 || raw[2] == 92) {
+            return true
+        }
+    }
+    false
+}
+
+fn parse_request_id(root: std.json.Cursor, raw_bytes: [u8]) -> RequestId fails { AcpError } {
     let id_field_opt = try { root.opt_field("id")? } catch {
         e => fail .BadJson { detail: "invalid id field: $e" }
     }
@@ -2706,24 +2750,24 @@ fn parse_request_id(root: std.json.Cursor, raw_bytes: [u8]) -> (u64, str, bool, 
                 _ => (false, 0u64)
             }
             if num_res.0 {
-                return (num_res.1, "", false, true)
+                return .Num(num_res.1)
             }
             let s = try { id_cur.as_str()? } catch {
                 _ => fail .InvalidFrame { detail: "id must be a u64 integer or string in blood-acp v${SERVER_VERSION}" }
             }
-            (0, s, true, true)
+            .Str(s)
         }
         .None => {
             if has_top_level_id_key(raw_bytes) {
                 fail .InvalidFrame { detail: "explicit null id is invalid for ACP requests" }
             }
-            (0, "", false, false)
+            .None
         }
     }
 }
 
 fn parse_envelope_from_cursor(root: std.json.Cursor, raw_bytes: [u8]) -> DecodedEnvelope fails { AcpError } {
-    let (id_val, id_str, id_is_str, has_id) = parse_request_id(root, raw_bytes)?
+    let request_id = parse_request_id(root, raw_bytes)?
     check_jsonrpc_2(root)?
     let method_opt = try { root.opt_str("method")? } catch {
         _ => fail .InvalidFrame { detail: "method field must be a string" }
@@ -2732,7 +2776,23 @@ fn parse_envelope_from_cursor(root: std.json.Cursor, raw_bytes: [u8]) -> Decoded
         .Some(m) => m,
         .None => fail .InvalidFrame { detail: "missing required method field" },
     }
-    DecodedEnvelope { id: id_val, id_str, id_is_str, has_id, method }
+    DecodedEnvelope { request_id, method }
+}
+
+fn require_u64_request_id(env: DecodedEnvelope, fn_name: str) -> u64 fails { AcpError } {
+    match env.request_id {
+        .Num(v) => v
+        .Str(_) => fail .InvalidFrame { detail: "${fn_name} requires a u64 id; use decode_envelope or dispatch_ndjson_bytes for string IDs" }
+        .None => fail .InvalidFrame { detail: "${fn_name} requires a u64 id" }
+    }
+}
+
+fn has_request_id(req_id: RequestId) -> bool {
+    match req_id {
+        .None => false
+        .Num(_) => true
+        .Str(_) => true
+    }
 }
 
 /// Decode JSON-RPC envelope (id optional for notifications, method string required).
@@ -2816,14 +2876,12 @@ pub fn decode_initialize_request(line: str) -> (u64, InitializeParams) fails { A
     ensure_valid_json_object(buf.view_of())?
     let root = std.json.Cursor.new(buf.view_of())
     let env = parse_envelope_from_cursor(root, buf.view_of())?
-    if !env.has_id || env.id_is_str {
-        fail .InvalidFrame { detail: "decode_initialize_request requires a u64 id; use decode_envelope or dispatch_ndjson_bytes for string IDs" }
-    }
+    let id = require_u64_request_id(env, "decode_initialize_request")?
     if env.method != "initialize" {
         fail .MethodMismatch { expected: "initialize", got: env.method }
     }
     let params = parse_initialize_params(root)?
-    (env.id, params)
+    (id, params)
 }
 
 fn parse_new_session_params(root: std.json.Cursor) -> NewSessionParams fails { AcpError } {
@@ -2863,14 +2921,12 @@ pub fn decode_new_session_request(line: str) -> (u64, NewSessionParams) fails { 
     ensure_valid_json_object(buf.view_of())?
     let root = std.json.Cursor.new(buf.view_of())
     let env = parse_envelope_from_cursor(root, buf.view_of())?
-    if !env.has_id || env.id_is_str {
-        fail .InvalidFrame { detail: "decode_new_session_request requires a u64 id; use decode_envelope or dispatch_ndjson_bytes for string IDs" }
-    }
+    let id = require_u64_request_id(env, "decode_new_session_request")?
     if env.method != "session/new" {
         fail .MethodMismatch { expected: "session/new", got: env.method }
     }
     let params = parse_new_session_params(root)?
-    (env.id, params)
+    (id, params)
 }
 
 fn parse_prompt_params(root: std.json.Cursor) -> PromptParams fails { AcpError } {
@@ -2882,7 +2938,7 @@ fn parse_prompt_params(root: std.json.Cursor) -> PromptParams fails { AcpError }
         _ => fail .BadJson { detail: "missing or invalid prompt array" }
     }
     let blocks: Vec<TextContentBlock> = []
-    let resource_links: Vec<ResourceLinkBlock> = []
+    let content_blocks: Vec<PromptContentBlock> = []
     loop {
         let opt_blk = try { arr.next_elem()? } catch {
             _ => fail .BadJson { detail: "invalid prompt ContentBlock element" }
@@ -2896,7 +2952,8 @@ fn parse_prompt_params(root: std.json.Cursor) -> PromptParams fails { AcpError }
                     let text = try { blk.field("text")?.as_str()? } catch {
                         _ => fail .BadJson { detail: "missing or invalid prompt block text" }
                     }
-                    blocks.push(TextContentBlock { text })
+                    blocks.push(TextContentBlock { text: text.clone() })
+                    content_blocks.push(.Text { text })
                 } else if btype == "resource_link" {
                     let uri = try { blk.field("uri")?.as_str()? } catch {
                         _ => fail .BadJson { detail: "missing or invalid resource_link uri" }
@@ -2907,19 +2964,19 @@ fn parse_prompt_params(root: std.json.Cursor) -> PromptParams fails { AcpError }
                     if uri.is_empty() || name.is_empty() {
                         fail .InvalidFrame { detail: "resource_link uri and name must be non-empty" }
                     }
-                    resource_links.push(ResourceLinkBlock { uri, name })
+                    content_blocks.push(.ResourceLink { uri, name })
                 }
             }
             .None => { break }
         }
     }
-    if blocks.is_empty() && resource_links.is_empty() {
+    if content_blocks.is_empty() {
         fail .InvalidFrame { detail: "prompt must include at least one text or resource_link content block" }
     }
-    PromptParams { session_id, prompt: blocks, resource_links }
+    PromptParams { session_id, prompt: blocks, content_blocks }
 }
 
-/// Decode official ACP v1 `session/prompt` request params with ContentBlock[] list (text and resource_link).
+/// Decode official ACP v1 `session/prompt` request params with ordered ContentBlock[] list (text and resource_link).
 pub fn decode_prompt_request(line: str) -> (u64, PromptParams) fails { AcpError } {
     let trimmed = strip_bom_trim(line)
     if trimmed.is_empty() {
@@ -2929,14 +2986,12 @@ pub fn decode_prompt_request(line: str) -> (u64, PromptParams) fails { AcpError 
     ensure_valid_json_object(buf.view_of())?
     let root = std.json.Cursor.new(buf.view_of())
     let env = parse_envelope_from_cursor(root, buf.view_of())?
-    if !env.has_id || env.id_is_str {
-        fail .InvalidFrame { detail: "decode_prompt_request requires a u64 id; use decode_envelope or dispatch_ndjson_bytes for string IDs" }
-    }
+    let id = require_u64_request_id(env, "decode_prompt_request")?
     if env.method != "session/prompt" {
         fail .MethodMismatch { expected: "session/prompt", got: env.method }
     }
     let params = parse_prompt_params(root)?
-    (env.id, params)
+    (id, params)
 }
 
 /// Decode official ACP v1 `session/load` request params (supports both u64 and string request IDs).
@@ -2949,7 +3004,7 @@ pub fn decode_load_session_request(line: str) -> (DecodedEnvelope, LoadSessionPa
     ensure_valid_json_object(buf.view_of())?
     let root = std.json.Cursor.new(buf.view_of())
     let env = parse_envelope_from_cursor(root, buf.view_of())?
-    if !env.has_id {
+    if !has_request_id(env.request_id) {
         fail .InvalidFrame { detail: "session/load requires a u64 or string id" }
     }
     if env.method != "session/load" {
@@ -2962,8 +3017,8 @@ pub fn decode_load_session_request(line: str) -> (DecodedEnvelope, LoadSessionPa
     let cwd = try { p.field("cwd")?.as_str()? } catch {
         _ => fail .BadJson { detail: "missing or invalid cwd (str)" }
     }
-    if session_id.is_empty() || cwd.is_empty() {
-        fail .InvalidFrame { detail: "session/load sessionId and cwd must be non-empty" }
+    if session_id.is_empty() || !is_abs_path_str(cwd) {
+        fail .InvalidFrame { detail: "session/load requires non-empty sessionId and absolute cwd" }
     }
     let arr = try { p.field("mcpServers")? } catch {
         _ => fail .BadJson { detail: "missing or invalid mcpServers array" }
@@ -2991,7 +3046,7 @@ pub fn decode_authenticate_request(line: str) -> (DecodedEnvelope, AuthenticateP
     ensure_valid_json_object(buf.view_of())?
     let root = std.json.Cursor.new(buf.view_of())
     let env = parse_envelope_from_cursor(root, buf.view_of())?
-    if !env.has_id {
+    if !has_request_id(env.request_id) {
         fail .InvalidFrame { detail: "authenticate requires a u64 or string id" }
     }
     if env.method != "authenticate" {
@@ -3092,6 +3147,23 @@ pub fn decode_initialize_response(line: str) -> (u64, InitializeResult) fails { 
         }
         .None => {}
     }
+    let auth_methods: Vec<AuthMethod> = []
+    match try { r.opt_field("authMethods")? } catch { e => fail .BadJson { detail: "authMethods: $e" } } {
+        .Some(am_arr_ro) => {
+            let am_arr = am_arr_ro
+            loop {
+                match try { am_arr.next_elem()? } catch { e => fail .BadJson { detail: "authMethods element: $e" } } {
+                    .Some(item) => {
+                        let mid = try { item.field("id")?.as_str()? } catch { e => fail .BadJson { detail: "authMethods.id: $e" } }
+                        let mname = try { item.field("name")?.as_str()? } catch { e => fail .BadJson { detail: "authMethods.name: $e" } }
+                        auth_methods.push(AuthMethod { id: mid, name: mname })
+                    }
+                    .None => { break }
+                }
+            }
+        }
+        .None => {}
+    }
     let name = "unknown"
     let version = "0.0.0"
     match try { r.opt_field("agentInfo")? } catch { e => fail .BadJson { detail: "$e" } } {
@@ -3109,6 +3181,7 @@ pub fn decode_initialize_response(line: str) -> (u64, InitializeResult) fails { 
                 load_session,
                 prompt_capabilities: PromptCapabilities { image: img, embedded_context: emb },
             },
+            auth_methods,
             agent_info: PeerInfo { name, version },
         },
     )
@@ -4057,6 +4130,7 @@ layer MockInitTransport: Transport {
                     load_session: false,
                     prompt_capabilities: PromptCapabilities { image: false, embedded_context: false },
                 },
+                auth_methods: [],
                 agent_info: PeerInfo { name: "mock-agent", version: "0.2.0" },
             },
         )
@@ -4270,7 +4344,7 @@ test "strict RFC 8259 syntax vs JSON-RPC 2.0 InvalidRequest codes" {
     // String id accepted in v0.3.0; non-string/non-u64 ids (bool, null, negative) -> -32600 InvalidRequest with id:null
     let e8 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"str-1\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}", "a", "0.3.0")
     assert e8[0].contains("\"id\":\"str-1\"")
-    assert e8[0].contains("\"loadSession\":true")
+    assert e8[0].contains("\"loadSession\":false")
 
     let e8b = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}", "a", "0.3.0")
     assert e8b[0].contains("-32600")
@@ -4695,7 +4769,8 @@ test "v0.3.0 SERVER_VERSION, duplicate keys, lone surrogates, fused params prece
     assert SERVER_VERSION == "0.3.0"
     let init_wasm = dispatch_ndjson("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}\n")
     assert init_wasm.contains("\"version\":\"0.3.0\"")
-    assert init_wasm.contains("\"loadSession\":true")
+    assert init_wasm.contains("\"loadSession\":false")
+    assert init_wasm.contains("\"authMethods\":[]")
 
     // 1. Duplicate keys rejected (-32700, id:null) at root, params, nested objects, \uXXXX-escaped, surrogate-pair emoji, and >20-key objects
     let dk_root_esc = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"\\u006dethod\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.2")
@@ -4915,13 +4990,14 @@ test "v0.3.0 SERVER_VERSION, duplicate keys, lone surrogates, fused params prece
     assert id_1000000.len() == 1 && id_1000000[0].contains("\"id\":1000000,")
 }
 
-test "v0.3.0 string IDs, session/load replay, authenticate, resource_link, decoders, tool_call and plan updates" {
-    // 1. Escaped string IDs echoed canonically on success and error, plus initialize authMethods
+test "v0.3.0 string IDs, honest stateless echo agent, ACP v1 SDK codecs, tool_call and plan updates" {
+    // 1. Escaped string IDs echoed canonically on success and error; initialize honestly advertises
+    //    loadSession: false and authMethods: [] on the stateless reference echo agent
     let init_ok = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"init-1\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}", "a", "0.3.0")
     assert init_ok.len() == 1
     assert init_ok[0].contains("\"id\":\"init-1\"")
-    assert init_ok[0].contains("\"loadSession\":true")
-    assert init_ok[0].contains("\"authMethods\":[{\"id\":\"token\",\"name\":\"API Token\"}]")
+    assert init_ok[0].contains("\"loadSession\":false")
+    assert init_ok[0].contains("\"authMethods\":[]")
 
     let sid_ok = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"req-\\u0041-1\",\"method\":\"session/new\",\"params\":{\"cwd\":\"/repo\",\"mcpServers\":[]}}", "a", "0.3.0")
     assert sid_ok.len() == 1
@@ -4933,35 +5009,24 @@ test "v0.3.0 string IDs, session/load replay, authenticate, resource_link, decod
     assert sid_err[0].contains("\"id\":\"err-1\"")
     assert sid_err[0].contains("-32601")
 
-    // 2. session/load: unknown session -> -32002; invalid/empty/missing mcpServers -> -32602;
-    //    existing session replays recorded session/update history BEFORE result:{}
-    let load_unknown = dispatch_ndjson(encode_load_session_request(10, "never-existed", "/workspace"))
-    assert load_unknown.contains("\"id\":10")
-    assert load_unknown.contains("-32002")
+    // 2. session/load on stateless echo agent: invalid/empty/relative/missing mcpServers -> -32602;
+    //    valid-shaped call -> -32002 (honestly unsupported since loadSession: false)
+    let load_valid_shape = dispatch_ndjson(encode_load_session_request(10, "sess_01", "/workspace"))
+    assert load_valid_shape.contains("\"id\":10")
+    assert load_valid_shape.contains("-32002")
 
-    let load_empty = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"ld-empty\",\"method\":\"session/load\",\"params\":{\"sessionId\":\"\",\"cwd\":\"\",\"mcpServers\":[]}}", "a", "0.3.0")
+    let load_empty = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"ld-empty\",\"method\":\"session/load\",\"params\":{\"sessionId\":\"\",\"cwd\":\"/repo\",\"mcpServers\":[]}}", "a", "0.3.0")
     assert load_empty.len() == 1 && load_empty[0].contains("-32602")
 
-    let load_no_mcp = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"ld-nomcp\",\"method\":\"session/load\",\"params\":{\"sessionId\":\"sess_blood_01\",\"cwd\":\"/repo\"}}", "a", "0.3.0")
+    let load_rel = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"ld-rel\",\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"relative/path\",\"mcpServers\":[]}}", "a", "0.3.0")
+    assert load_rel.len() == 1 && load_rel[0].contains("-32602")
+
+    let load_no_mcp = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"ld-nomcp\",\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"/repo\"}}", "a", "0.3.0")
     assert load_no_mcp.len() == 1 && load_no_mcp[0].contains("-32602")
 
-    let replay_batch = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/repo\",\"mcpServers\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"sess_blood_01\",\"prompt\":[{\"type\":\"text\",\"text\":\"remember-me\"}]}}\n{\"jsonrpc\":\"2.0\",\"id\":\"ld-1\",\"method\":\"session/load\",\"params\":{\"sessionId\":\"sess_blood_01\",\"cwd\":\"/repo\",\"mcpServers\":[]}}\n"
-    let replayed = dispatch_ndjson(replay_batch)
-    // Expect: session/new result, prompt update, prompt result, replayed update, session/load result
-    assert replayed.contains("\"id\":\"ld-1\",\"result\":{}")
-    // Verify remember-me appears twice (once during prompt, once replayed on session/load)
-    let pos = replayed.find("remember-me")?
-    let tail = replayed[pos + 11..replayed.len()]
-    assert tail.contains("remember-me")
-
-    // 3. authenticate: advertised "token" succeeds; unadvertised or empty methodId -> -32602
-    let auth_req = encode_authenticate_request(11, "token")
-    let auth_ok = dispatch_ndjson(auth_req)
-    assert auth_ok.contains("\"id\":11")
-    assert auth_ok.contains("\"result\":{}")
-
-    let auth_unadv = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"au-unadv\",\"method\":\"authenticate\",\"params\":{\"methodId\":\"totally-made-up\"}}", "a", "0.3.0")
-    assert auth_unadv.len() == 1 && auth_unadv[0].contains("\"id\":\"au-unadv\"") && auth_unadv[0].contains("-32602")
+    // 3. authenticate on stateless echo agent (authMethods: []): rejects empty and unadvertised methodId with -32602
+    let auth_unadv = dispatch_ndjson(encode_authenticate_request(11, "token"))
+    assert auth_unadv.contains("\"id\":11") && auth_unadv.contains("-32602")
 
     let auth_empty = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"au-bad\",\"method\":\"authenticate\",\"params\":{\"methodId\":\"\"}}", "a", "0.3.0")
     assert auth_empty.len() == 1 && auth_empty[0].contains("\"id\":\"au-bad\"") && auth_empty[0].contains("-32602")
@@ -4981,22 +5046,59 @@ test "v0.3.0 string IDs, session/load replay, authenticate, resource_link, decod
     let rl_no_name = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":\"rl-noname\",\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s1\",\"prompt\":[{\"type\":\"resource_link\",\"uri\":\"file:///src/lib.blood\"}]}}", "a", "0.3.0")
     assert rl_no_name.len() == 1 && rl_no_name[0].contains("-32602")
 
-    // 5. Public decoders: decode_envelope string ID, decode_load_session_request, decode_authenticate_request,
-    //    and decode_prompt_request with resource_link-only prompt
+    // 5. Public SDK codecs: RequestId enum, InitializeResult.auth_methods round-trip,
+    //    decode_load_session_request, decode_authenticate_request, ordered PromptContentBlock[]
     let env_str = decode_envelope("{\"jsonrpc\":\"2.0\",\"id\":\"str-99\",\"method\":\"session/load\",\"params\":{}}")?
-    assert env_str.has_id && env_str.id_is_str && env_str.id_str == "str-99" && env_str.method == "session/load"
+    match env_str.request_id {
+        .Str(s) => { assert s == "str-99" }
+        _ => { assert false }
+    }
+
+    let init_wire = encode_initialize_result(
+        5,
+        InitializeResult {
+            protocol_version: 1,
+            agent_capabilities: AgentCapabilities {
+                load_session: true,
+                prompt_capabilities: PromptCapabilities { image: false, embedded_context: false },
+            },
+            auth_methods: [AuthMethod { id: "token", name: "API Token" }],
+            agent_info: PeerInfo { name: "custom-agent", version: "1.0.0" },
+        },
+    )
+    let (init_id, init_dec) = decode_initialize_response(init_wire)?
+    assert init_id == 5 && init_dec.agent_capabilities.load_session && init_dec.auth_methods.len() == 1
+    assert init_dec.auth_methods[0].id == "token" && init_dec.auth_methods[0].name == "API Token"
 
     let (ld_env, ld_params) = decode_load_session_request("{\"jsonrpc\":\"2.0\",\"id\":\"ld-dec\",\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"/repo\",\"mcpServers\":[]}}")?
-    assert ld_env.id_is_str && ld_env.id_str == "ld-dec" && ld_params.session_id == "s1" && ld_params.cwd == "/repo"
+    match ld_env.request_id {
+        .Str(s) => { assert s == "ld-dec" }
+        _ => { assert false }
+    }
+    assert ld_params.session_id == "s1" && ld_params.cwd == "/repo"
 
     let (au_env, au_params) = decode_authenticate_request("{\"jsonrpc\":\"2.0\",\"id\":\"au-dec\",\"method\":\"authenticate\",\"params\":{\"methodId\":\"token\"}}")?
-    assert au_env.id_is_str && au_env.id_str == "au-dec" && au_params.method_id == "token"
+    match au_env.request_id {
+        .Str(s) => { assert s == "au-dec" }
+        _ => { assert false }
+    }
+    assert au_params.method_id == "token"
 
-    let (rp_id, rp_params) = decode_prompt_request("{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s1\",\"prompt\":[{\"type\":\"resource_link\",\"uri\":\"file:///a.blood\",\"name\":\"a.blood\"}]}}")?
-    assert rp_id == 77 && rp_params.prompt.is_empty() && rp_params.resource_links.len() == 1
-    assert rp_params.resource_links[0].uri == "file:///a.blood" && rp_params.resource_links[0].name == "a.blood"
+    let (rp_id, rp_params) = decode_prompt_request("{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s1\",\"prompt\":[{\"type\":\"text\",\"text\":\"compare\"},{\"type\":\"resource_link\",\"uri\":\"file:///a.blood\",\"name\":\"a.blood\"},{\"type\":\"text\",\"text\":\"now\"}]}}")?
+    assert rp_id == 77 && rp_params.content_blocks.len() == 3
+    match rp_params.content_blocks[1] {
+        .ResourceLink { uri, name } => { assert uri == "file:///a.blood" && name == "a.blood" }
+        _ => { assert false }
+    }
 
-    // 6. Type-safe tool_call, tool_call_update (omitting empty optional title), and plan encoders
+    // 6. Type-safe user_message_chunk, tool_call, tool_call_update (omitting empty optional title), and plan encoders
+    let um = encode_session_update(SessionUpdateParams {
+        session_id: "s1",
+        kind: .UserMessageChunk,
+        text: "prior user prompt",
+    })
+    assert um.contains("\"sessionUpdate\":\"user_message_chunk\"")
+
     let tc = encode_tool_call_update(ToolCallUpdateParams {
         session_id: "s1",
         kind: .ToolCall,

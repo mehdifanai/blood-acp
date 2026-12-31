@@ -22,8 +22,8 @@ A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — st
 </div>
 
 > [!NOTE]
-> Pre-alpha (`v0.3.0`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`0` steady-state heap allocs/frame, `75/75` live stdio conformance) with `camelCase` JSON-RPC 2.0 NDJSON framing for core ACP v1.
-> It supports `initialize`, `session/new`, `session/load` (with conversation history replay), `authenticate` (validated against advertised `authMethods`), `session/prompt` (`text` + `resource_link`), `session/update` (`agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`), and `session/cancel` across both `u64` and string request IDs (strict `u64 | str` profile).
+> Pre-alpha (`v0.3.0`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`0` steady-state heap allocs/frame, `73/73` live stdio conformance) with `camelCase` JSON-RPC 2.0 NDJSON framing for core ACP v1.
+> It supports `initialize` (including `authMethods`), `session/new`, `session/prompt` (ordered `text` + `resource_link` blocks), `session/update` (`user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`), `session/cancel`, and typed SDK codecs for `session/load` and `authenticate` across both `u64` and string request IDs (strict `u64 | str` profile). The bundled stateless reference echo agent honestly advertises `loadSession: false` and `authMethods: []`.
 
 ---
 
@@ -35,7 +35,7 @@ A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — st
   </a>
 </p>
 
-Live Playground (`26.0 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
+Live Playground (`25.6 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
 
 <details>
 <summary>Live browser playground recording &amp; Light/Dark screenshots</summary>
@@ -55,7 +55,7 @@ Live Playground (`26.0 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev
 
 ## Why Blood? Swap Transport Effects Without a Mocking Framework
 
-All client JSON-RPC I/O sits behind an explicit algebraic-effect `service Transport` boundary. The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`, without a mocking framework or monkey-patching. The native echo agent (`run_stdio_echo_agent` via `std.sys.Stdio` on Windows; `run_posix_stdio_echo_agent` via raw POSIX fd `0`/`1` `std.os.Libc` on Linux/macOS, bypassing `Stdio` effect overhead) and the `26.0 KiB` Brotli WASM entry point share the same parser and dispatcher directly:
+All client JSON-RPC I/O sits behind an explicit algebraic-effect `service Transport` boundary. The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`, without a mocking framework or monkey-patching. The native echo agent (`run_stdio_echo_agent` via `std.sys.Stdio` on Windows; `run_posix_stdio_echo_agent` via raw POSIX fd `0`/`1` `std.os.Libc` on Linux/macOS, bypassing `Stdio` effect overhead) and the `25.6 KiB` Brotli WASM entry point share the same parser and dispatcher directly:
 
 ```blood
 // Production: stateful AcpClient preserves unread trailing bytes across turns
@@ -123,10 +123,10 @@ Pipe official ACP v1 NDJSON frames incrementally into `examples/echo_agent.blood
 ### 2. Build Native Binary or Standalone WASM
 
 ```bash
-# Native standalone release binary (~212.0 KiB Win x64 in v0.3.0; ~213.0 KiB macOS arm64 in v0.2.3)
+# Native standalone release binary (~210.0 KiB Win x64 in v0.3.0; ~213.0 KiB macOS arm64 in v0.2.3)
 blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood
 
-# Standalone WebAssembly binary (26.0 KiB Brotli / 91.8 KiB raw, 0 host imports; on macOS install `brew install lld`)
+# Standalone WebAssembly binary (25.6 KiB Brotli / 89.2 KiB raw, 0 host imports; on macOS install `brew install lld`)
 blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 
@@ -156,11 +156,11 @@ blood_free(outPtr, 4096);
 
 | Method | Direction | Status (`v0.3.0`) | Roadmap |
 |---|---|---|---|
-| `initialize` | Client → Agent | Implemented | `protocolVersion`, `clientCapabilities.fs`, `loadSession: true`, numeric &amp; string IDs |
-| `session/new` &amp; `session/load` | Client → Agent | Implemented | `cwd`, `mcpServers`, `sessionId` validation, history replay on load (`-32002` unknown) |
-| `authenticate` | Client → Agent | Implemented | Validates `methodId` against `initialize.authMethods` (`"token"`) |
-| `session/prompt` | Client → Agent | Implemented | `ContentBlock[]` `text` and `resource_link` items, returns `stopReason` |
-| `session/update` | Agent → Client | Implemented | `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, and `plan` |
+| `initialize` | Client → Agent | Implemented | `protocolVersion`, `clientCapabilities.fs`, `authMethods`, numeric &amp; string IDs |
+| `session/new` &amp; `session/load` | Client → Agent | Implemented / SDK codec | `session/new` live; `session/load` SDK codec + validation (stateless echo agent advertises `loadSession: false`, returns `-32002`) |
+| `authenticate` | Client → Agent | SDK codec | SDK encode/decode + `authMethods`; stateless echo agent advertises `[]`, returns `-32602` |
+| `session/prompt` | Client → Agent | Implemented | Ordered `ContentBlock[]` (`text` + `resource_link` with required `uri` &amp; `name`), returns `stopReason` |
+| `session/update` | Agent → Client | Implemented | `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, and `plan` |
 | `session/cancel` | Client → Agent | Implemented | Decoded notification; emits no reply frame per JSON-RPC 2.0 |
 | `fs/*`, `terminal/*` reverse calls | Agent → Client | Planned (`v0.4.0`) | Compile-time effect-capability sandboxing (`needs { FsCap, TerminalCap }`) |
 

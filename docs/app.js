@@ -29,11 +29,20 @@ const PRESETS = {
     null,
     2
   ),
-  session_load: [
-    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/new", params: { cwd: "/workspace/demo", mcpServers: [] } }),
-    JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/prompt", params: { sessionId: "sess_blood_01", prompt: [{ type: "text", text: "saved turn" }] } }),
-    JSON.stringify({ jsonrpc: "2.0", id: "load-req-1", method: "session/load", params: { sessionId: "sess_blood_01", cwd: "/workspace/demo", mcpServers: [] } }),
-  ].join("\n"),
+  session_load: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "load-req-1",
+      method: "session/load",
+      params: {
+        sessionId: "sess_blood_01",
+        cwd: "/workspace/demo",
+        mcpServers: [],
+      },
+    },
+    null,
+    2
+  ),
   authenticate: JSON.stringify(
     {
       jsonrpc: "2.0",
@@ -202,20 +211,17 @@ function formatNdjson(raw) {
 function normalizeNdjsonInput(raw) {
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length >= 2) {
-    let allJsonObjects = true;
+    let anyCompleteJsonLine = false;
     for (const line of lines) {
-      if (!line.startsWith("{") || !line.endsWith("}")) {
-        allJsonObjects = false;
-        break;
-      }
-      try {
-        JSON.parse(line);
-      } catch {
-        allJsonObjects = false;
-        break;
+      if (line.startsWith("{") && line.endsWith("}")) {
+        try {
+          JSON.parse(line);
+          anyCompleteJsonLine = true;
+          break;
+        } catch {}
       }
     }
-    if (allJsonObjects) {
+    if (anyCompleteJsonLine) {
       return lines.join("\n");
     }
   }
@@ -269,7 +275,7 @@ function summarizeReply(raw) {
   const lines = raw.trim() ? raw.trim().split("\n") : [];
   if (lines.length === 0) return "notification: no response frame";
   if (lines.length === 2) return "streamed session/update + end_turn";
-  if (lines.length > 2) return `${lines.length} NDJSON frames (with session/load replay)`;
+  if (lines.length > 2) return `${lines.length} NDJSON frames dispatched`;
   try {
     const obj = JSON.parse(lines[0]);
     if (obj && obj.error && typeof obj.error.code === "number") {

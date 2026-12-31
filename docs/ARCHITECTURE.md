@@ -15,12 +15,12 @@
 
 | Method | Kind | Wire Payload Summary |
 |---|---|---|
-| `initialize` | Request (`id: u64 \| str`) | `params: { protocolVersion, clientCapabilities: { fs: { readTextFile, writeTextFile }, terminal }, clientInfo: { name, version } }` -> `result: { protocolVersion: 1, agentCapabilities: { loadSession: true, ... }, authMethods: [{ id: "token", name: "API Token" }], agentInfo }` |
+| `initialize` | Request (`id: u64 \| str`) | `params: { protocolVersion, clientCapabilities: { fs: { readTextFile, writeTextFile }, terminal }, clientInfo: { name, version } }` -> `result: { protocolVersion: 1, agentCapabilities: { loadSession: false, ... }, authMethods: [], agentInfo }` (SDK `InitializeResult` supports custom `loadSession` and `authMethods`) |
 | `session/new` | Request (`id: u64 \| str`) | `params: { cwd, mcpServers: [...] }` -> `result: { sessionId }` |
-| `session/load` | Request (`id: u64 \| str`) | `params: { sessionId, cwd, mcpServers: [...] }` -> replays recorded `session/update` notifications, then returns `result: {}` (or `-32002` if unknown) |
-| `authenticate` | Request (`id: u64 \| str`) | `params: { methodId }` (must match advertised `authMethods`, e.g. `"token"`) -> `result: {}` |
+| `session/load` | Request (`id: u64 \| str`) | `params: { sessionId, cwd, mcpServers: [...] }` (SDK codec validates non-empty `sessionId`, absolute `cwd`, and `mcpServers` array; bundled stateless echo agent returns `-32002` since `loadSession: false`) |
+| `authenticate` | Request (`id: u64 \| str`) | `params: { methodId }` (SDK codec validates non-empty `methodId`; bundled stateless echo agent advertises `authMethods: []` and rejects unadvertised methods with `-32602`) |
 | `session/prompt` | Request (`id: u64 \| str`) | `params: { sessionId, prompt: [{ type: "text", text } \| { type: "resource_link", uri, name }] }` -> streams `session/update` notification(s), then returns `result: { stopReason: "end_turn" }` |
-| `session/update` | Notification (no `id`) | `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan` |
+| `session/update` | Notification (no `id`) | `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan` |
 | `session/cancel` | Notification (no `id`) | `params: { sessionId }` (omitted `id` emits no reply; carrying an `id` returns `-32600 InvalidRequest`) |
 
 ### Error & Edge-Case Handling
