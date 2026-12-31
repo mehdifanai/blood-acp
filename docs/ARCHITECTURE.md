@@ -23,7 +23,7 @@
 
 ### Error & Edge-Case Handling
 - Strict RFC 8259 whitespace (`0x20`, `0x09`, `0x0A`, `0x0D`) and leading UTF-8 BOM (`\u{FEFF}`) trimming across envelope, request, and response decoders (`strip_bom_trim`).
-- Malformed JSON syntax, invalid UTF-8, lone UTF-16 surrogates, duplicate object keys (including `\uXXXX`-escaped equivalents), trailing bytes, or `> 64` nested containers return `-32700 ParseError` (`"id": null`).
+- Malformed JSON syntax, invalid UTF-8, lone UTF-16 surrogates, duplicate object keys (including `\uXXXX`-escaped equivalents), trailing bytes, `> 256` keys per object, or `> 64` nested containers return `-32700 ParseError` (`"id": null`).
 - Valid JSON non-objects, missing/wrong `jsonrpc`, missing/non-string `method`, non-`u64` IDs, and explicit `"id": null` requests (including `\uXXXX`-escaped keys) return `-32600 InvalidRequest`, preserving valid numeric request IDs when present.
 - Incoming JSON-RPC 2.0 response frames (`result` or `error` without `method`, regardless of numeric, null, or string `id`) are ignored so two peers never enter an error ping-pong loop.
 - Any single NDJSON frame exceeding 1 MiB terminates the stream loop with `AcpError.InvalidFrame` rather than buffering unbounded memory.

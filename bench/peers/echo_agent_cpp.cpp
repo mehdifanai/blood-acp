@@ -384,6 +384,9 @@ struct ParserState {
     }
 
     inline bool record_unique_key(const char* raw, const StrSpan& key, size_t key_base) {
+        if (keys.size() - key_base >= 256) {
+            return false;
+        }
         std::string_view needle = key.view(raw, arena);
         for (size_t i = key_base; i < keys.size(); ++i) {
             if (keys[i].view(raw, arena) == needle) {

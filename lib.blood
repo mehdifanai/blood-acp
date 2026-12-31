@@ -792,8 +792,11 @@ priv fn key_stack_try_push_span(mut ks: KeyStack, b: [u8], packed: u64) {
 
 @overflow(wrap)
 priv fn record_unknown_key(b: [u8], mut scope: UnkKeyScope, mut ks: KeyStack, k_s: u64, k_e: u64, k_esc: bool) -> bool {
-    let cur = pack_key_span(k_s, k_e, k_esc)
     let n = scope.count
+    if n >= 256 {
+        return false
+    }
+    let cur = pack_key_span(k_s, k_e, k_esc)
     if n == 0 {
         scope.p0 = cur
         scope.count = 1
@@ -2141,7 +2144,7 @@ fn write_method_not_found_bytes(id: u64, b: [u8], method_span: SpanInfo, mut out
 fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) -> u64 {
     let idx = empty_fused_rpc_index()
     if !validate_and_index_rpc_fused(b, mut idx) {
-        write_error_bytes(0, false, .ParseError, "malformed RFC 8259 JSON or nesting depth > 64", mut out)
+        write_error_bytes(0, false, .ParseError, "malformed RFC 8259 JSON, duplicate key, lone surrogate, or nesting/key limit exceeded", mut out)
         return 1
     }
     if !idx.is_object {
@@ -4263,4 +4266,26 @@ test "v0.2.2 SERVER_VERSION, duplicate keys, lone surrogates, fused params prece
         zi += 1
     }
     assert std.perf.heap_allocs() == h0
+
+    // 6. Many-key DoS bound: <= 256 unknown keys accepted, > 256 rejected fast as -32700
+    let k200 = ""
+    let ki: u64 = 0
+    while ki < 200 {
+        if ki > 0 {
+            k200 = "${k200},"
+        }
+        k200 = "${k200}\"k${ki}\":1"
+        ki += 1
+    }
+    let ok200 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":200,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200}}}}", "a", "0.2.2")
+    assert ok200.len() == 1
+    assert ok200[0].contains("\"id\":200")
+    let k300 = k200
+    while ki < 300 {
+        k300 = "${k300},\"k${ki}\":1"
+        ki += 1
+    }
+    let rej300 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":300,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k300}}}}", "a", "0.2.2")
+    assert rej300.len() == 1
+    assert rej300[0].contains("-32700")
 }

@@ -502,6 +502,9 @@ impl ParserState {
 
     #[inline]
     fn record_unique_key(&mut self, b: &[u8], key: StrSpan, key_base: usize) -> bool {
+        if self.keys.len() - key_base >= 256 {
+            return false;
+        }
         let needle = key.as_bytes(b, &self.arena);
         for prev in &self.keys[key_base..] {
             if prev.as_bytes(b, &self.arena) == needle {
