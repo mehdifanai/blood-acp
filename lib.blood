@@ -1,0 +1,394 @@
+namespace blood_acp
+
+pub const PROTOCOL_VERSION: u64 = 1
+
+@derive(Copy, Show)
+pub enum RpcErrorCode {
+    ParseError,
+    InvalidRequest,
+    MethodNotFound,
+    InvalidParams,
+    InternalError,
+}
+
+pub fn error_code_value(code: RpcErrorCode) -> i64 {
+    match code {
+        .ParseError => -32700
+        .InvalidRequest => -32600
+        .MethodNotFound => -32601
+        .InvalidParams => -32602
+        .InternalError => -32603
+    }
+}
+
+@derive(Show)
+pub enum AcpError {
+    InvalidFrame { detail: str },
+    BadJson { detail: str },
+    MethodMismatch { expected: str, got: str },
+    TransportClosed,
+    Remote { code: i64, message: str },
+}
+
+@derive(Copy, std.Json)
+pub struct ClientCapabilities {
+    pub fs_read_text_file: bool,
+    pub fs_write_text_file: bool,
+    pub terminal: bool,
+}
+
+@derive(std.Json)
+pub struct InitializeParams {
+    pub protocol_version: u64,
+    pub client_name: str,
+    pub capabilities: ClientCapabilities,
+}
+
+@derive(std.Json)
+pub struct InitializeResult {
+    pub protocol_version: u64,
+    pub agent_name: str,
+    pub load_session: bool,
+}
+
+@derive(std.Json)
+pub struct NewSessionParams {
+    pub cwd: str,
+}
+
+@derive(std.Json)
+pub struct NewSessionResult {
+    pub session_id: str,
+}
+
+@derive(std.Json)
+pub struct PromptParams {
+    pub session_id: str,
+    pub text: str,
+}
+
+@derive(std.Json)
+pub struct PromptResult {
+    pub stop_reason: str,
+}
+
+@derive(std.Json)
+pub struct CancelParams {
+    pub session_id: str,
+}
+
+@derive(std.Json)
+pub struct RpcErrorPayload {
+    pub code: i64,
+    pub message: str,
+}
+
+@derive(std.Json)
+pub struct RpcRequest<P: std.Json> {
+    pub jsonrpc: str,
+    pub id: u64,
+    pub method: str,
+    pub params: P,
+}
+
+@derive(std.Json)
+pub struct RpcNotification<P: std.Json> {
+    pub jsonrpc: str,
+    pub method: str,
+    pub params: P,
+}
+
+@derive(std.Json)
+pub struct RpcResponse<R: std.Json> {
+    pub jsonrpc: str,
+    pub id: u64,
+    pub result: R,
+}
+
+@derive(std.Json)
+pub struct RpcErrorResponse {
+    pub jsonrpc: str,
+    pub id: u64,
+    pub error: RpcErrorPayload,
+}
+
+/// Encode a JSON-RPC 2.0 request frame as newline-delimited JSON (NDJSON).
+pub fn encode_request<P: std.Json>(id: u64, method: str, move params: P) -> str {
+    let req = RpcRequest {
+        jsonrpc: "2.0",
+        id,
+        method: method.clone(),
+        params,
+    }
+    let out = std.json.encode(req)
+    out.push("\n")
+    out
+}
+
+/// Encode a JSON-RPC 2.0 notification frame (no id) as NDJSON.
+pub fn encode_notification<P: std.Json>(method: str, move params: P) -> str {
+    let msg = RpcNotification {
+        jsonrpc: "2.0",
+        method: method.clone(),
+        params,
+    }
+    let out = std.json.encode(msg)
+    out.push("\n")
+    out
+}
+
+/// Encode a JSON-RPC 2.0 success response frame as NDJSON.
+pub fn encode_response<R: std.Json>(id: u64, move result: R) -> str {
+    let res = RpcResponse {
+        jsonrpc: "2.0",
+        id,
+        result,
+    }
+    let out = std.json.encode(res)
+    out.push("\n")
+    out
+}
+
+/// Encode a JSON-RPC 2.0 error response frame as NDJSON.
+pub fn encode_error(id: u64, code: RpcErrorCode, message: str) -> str {
+    let err = RpcErrorResponse {
+        jsonrpc: "2.0",
+        id,
+        error: RpcErrorPayload {
+            code: error_code_value(code),
+            message: message.clone(),
+        },
+    }
+    let out = std.json.encode(err)
+    out.push("\n")
+    out
+}
+
+/// Decode a JSON-RPC 2.0 request frame and verify its version and method name.
+pub fn decode_request<P: std.Json>(line: str, expected_method: str) -> RpcRequest<P> fails { AcpError } {
+    let trimmed = line.trim()
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let req: RpcRequest<P> = try { std.json.decode(trimmed)? } catch {
+        e => fail .BadJson { detail: "$e" }
+    }
+    if req.jsonrpc != "2.0" {
+        fail .InvalidFrame { detail: "expected jsonrpc 2.0" }
+    }
+    if req.method != expected_method {
+        fail .MethodMismatch { expected: expected_method.clone(), got: req.method.clone() }
+    }
+    req
+}
+
+/// Decode a JSON-RPC 2.0 success response frame and verify jsonrpc version.
+pub fn decode_response<R: std.Json>(line: str) -> RpcResponse<R> fails { AcpError } {
+    let trimmed = line.trim()
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let res: RpcResponse<R> = try { std.json.decode(trimmed)? } catch {
+        e => fail .BadJson { detail: "$e" }
+    }
+    if res.jsonrpc != "2.0" {
+        fail .InvalidFrame { detail: "expected jsonrpc 2.0" }
+    }
+    res
+}
+
+/// Decode a JSON-RPC 2.0 notification frame and verify its version and method name.
+pub fn decode_notification<P: std.Json>(line: str, expected_method: str) -> RpcNotification<P> fails { AcpError } {
+    let trimmed = line.trim()
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let note: RpcNotification<P> = try { std.json.decode(trimmed)? } catch {
+        e => fail .BadJson { detail: "$e" }
+    }
+    if note.jsonrpc != "2.0" {
+        fail .InvalidFrame { detail: "expected jsonrpc 2.0" }
+    }
+    if note.method != expected_method {
+        fail .MethodMismatch { expected: expected_method.clone(), got: note.method.clone() }
+    }
+    note
+}
+
+/// Open transport boundary so callers can swap stdio, sockets, or mock layers in tests.
+pub service Transport {
+    fn send(frame: str) -> () fails { AcpError }
+    fn recv() -> str fails { AcpError }
+}
+
+/// Run an ACP `initialize` handshake over the injected Transport service.
+pub fn initialize_handshake(id: u64, client_name: str, caps: ClientCapabilities) -> InitializeResult needs { Transport } fails { AcpError } {
+    let frame = encode_request(
+        id,
+        "initialize",
+        InitializeParams {
+            protocol_version: PROTOCOL_VERSION,
+            client_name: client_name.clone(),
+            capabilities: caps,
+        },
+    )
+    Transport.send(frame)?
+    let reply = Transport.recv()?
+    let decoded: RpcResponse<InitializeResult> = decode_response(reply)?
+    if decoded.id != id {
+        fail .InvalidFrame { detail: "mismatched response id" }
+    }
+    decoded.result
+}
+
+/// Open a new ACP session over the injected Transport service.
+pub fn new_session(id: u64, cwd: str) -> NewSessionResult needs { Transport } fails { AcpError } {
+    let frame = encode_request(id, "session/new", NewSessionParams { cwd: cwd.clone() })
+    Transport.send(frame)?
+    let reply = Transport.recv()?
+    let decoded: RpcResponse<NewSessionResult> = decode_response(reply)?
+    if decoded.id != id {
+        fail .InvalidFrame { detail: "mismatched response id" }
+    }
+    decoded.result
+}
+
+/// Send an ACP prompt turn and return the agent's stop reason.
+pub fn send_prompt(id: u64, session_id: str, text: str) -> PromptResult needs { Transport } fails { AcpError } {
+    let frame = encode_request(
+        id,
+        "session/prompt",
+        PromptParams { session_id: session_id.clone(), text: text.clone() },
+    )
+    Transport.send(frame)?
+    let reply = Transport.recv()?
+    let decoded: RpcResponse<PromptResult> = decode_response(reply)?
+    if decoded.id != id {
+        fail .InvalidFrame { detail: "mismatched response id" }
+    }
+    decoded.result
+}
+
+/// Send a fire-and-forget `session/cancel` notification.
+pub fn send_cancel(session_id: str) -> () needs { Transport } fails { AcpError } {
+    let frame = encode_notification("session/cancel", CancelParams { session_id: session_id.clone() })
+    Transport.send(frame)?
+}
+
+layer MockInitTransport: Transport {
+    fn send(_frame: str) -> () fails { AcpError } {
+        ()
+    }
+    fn recv() -> str fails { AcpError } {
+        encode_response(
+            1,
+            InitializeResult {
+                protocol_version: PROTOCOL_VERSION,
+                agent_name: "mock-agent",
+                load_session: true,
+            },
+        )
+    }
+}
+
+layer MockSessionTransport: Transport {
+    fn send(_frame: str) -> () fails { AcpError } {
+        ()
+    }
+    fn recv() -> str fails { AcpError } {
+        encode_response(2, NewSessionResult { session_id: "sess_01" })
+    }
+}
+
+layer MockPromptTransport: Transport {
+    fn send(_frame: str) -> () fails { AcpError } {
+        ()
+    }
+    fn recv() -> str fails { AcpError } {
+        encode_response(3, PromptResult { stop_reason: "end_turn" })
+    }
+}
+
+test "encode and decode initialize request" {
+    let caps = ClientCapabilities {
+        fs_read_text_file: true,
+        fs_write_text_file: false,
+        terminal: true,
+    }
+    let frame = encode_request(
+        42,
+        "initialize",
+        InitializeParams {
+            protocol_version: PROTOCOL_VERSION,
+            client_name: "opencode",
+            capabilities: caps,
+        },
+    )
+    assert frame.ends_with("\n")
+    let req: RpcRequest<InitializeParams> = decode_request(frame, "initialize")?
+    assert req.id == 42
+    assert req.params.protocol_version == 1
+    assert req.params.client_name == "opencode"
+    assert req.params.capabilities.terminal
+}
+
+test "decode rejects wrong method and empty lines" {
+    let frame = encode_request(1, "session/new", NewSessionParams { cwd: "/tmp" })
+    let wrong = try { decode_request<NewSessionParams>(frame, "initialize")? } catch {
+        AcpError.MethodMismatch { .. } => {
+            RpcRequest {
+                jsonrpc: "2.0",
+                id: 0,
+                method: "caught",
+                params: NewSessionParams { cwd: "" },
+            }
+        }
+        e => fail e
+    }
+    assert wrong.method == "caught"
+
+    let empty_hit = try { decode_response<PromptResult>("   ")? } catch {
+        AcpError.InvalidFrame { .. } => {
+            RpcResponse { jsonrpc: "2.0", id: 0, result: PromptResult { stop_reason: "empty" } }
+        }
+        e => fail e
+    }
+    assert empty_hit.result.stop_reason == "empty"
+}
+
+test "encode and decode cancel notification" {
+    let note = encode_notification("session/cancel", CancelParams { session_id: "sess_99" })
+    let decoded: RpcNotification<CancelParams> = decode_notification(note, "session/cancel")?
+    assert decoded.method == "session/cancel"
+    assert decoded.params.session_id == "sess_99"
+}
+
+test "encode error uses standard json-rpc codes" {
+    let frame = encode_error(7, .MethodNotFound, "unknown method")
+    let decoded: RpcErrorResponse = std.json.decode(frame.trim())?
+    assert decoded.id == 7
+    assert decoded.error.code == -32601
+    assert decoded.error.message == "unknown method"
+}
+
+test "handshake session and prompt over mock transport layers" {
+    let caps = ClientCapabilities {
+        fs_read_text_file: true,
+        fs_write_text_file: true,
+        terminal: false,
+    }
+    provide { MockInitTransport } {
+        let init_res = initialize_handshake(1, "blood-client", caps)?
+        assert init_res.agent_name == "mock-agent"
+        assert init_res.load_session
+    }
+    provide { MockSessionTransport } {
+        let sess = new_session(2, "/workspace")?
+        assert sess.session_id == "sess_01"
+    }
+    provide { MockPromptTransport } {
+        let prompt_res = send_prompt(3, "sess_01", "hello")?
+        assert prompt_res.stop_reason == "end_turn"
+        send_cancel("sess_01")?
+    }
+}
