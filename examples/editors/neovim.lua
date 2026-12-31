@@ -1,7 +1,9 @@
 -- CodeCompanion.nvim custom ACP v1 stdio adapter for `blood-acp`
 -- Build the binary first:
 --   blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood
--- Replace "/path/to/echo_agent" with the absolute path to your built binary.
+-- Replace "/absolute/path/to/blood-acp/echo_agent" with your built binary path.
+
+local helpers = require("codecompanion.adapters.acp.helpers")
 
 require("codecompanion").setup({
   adapters = {
@@ -16,7 +18,7 @@ require("codecompanion").setup({
             user = "user",
           },
           commands = {
-            default = { "/path/to/echo_agent" },
+            default = { "/absolute/path/to/blood-acp/echo_agent" },
           },
           defaults = {
             mcpServers = {},
@@ -39,12 +41,18 @@ require("codecompanion").setup({
             setup = function(_self)
               return true
             end,
+            -- Works on both CodeCompanion main (`handlers.request.build_messages`)
+            -- and v17.20+/v18.x (`handlers.form_messages`).
+            form_messages = helpers.form_messages,
+            request = helpers.build_messages and {
+              build_messages = helpers.build_messages,
+            } or nil,
           },
         }
       end,
     },
   },
-  strategies = {
+  interactions = {
     chat = {
       adapter = "blood_acp",
     },

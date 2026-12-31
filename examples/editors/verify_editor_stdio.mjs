@@ -33,11 +33,14 @@ const zedOk = Boolean(
 );
 const nvimSrc = fs.readFileSync(path.join(import.meta.dirname, "neovim.lua"), "utf8");
 const nvimOk =
+  nvimSrc.includes('require("codecompanion.adapters.acp.helpers")') &&
   nvimSrc.includes('type = "acp"') &&
   nvimSrc.includes("commands = {") &&
   nvimSrc.includes("default = {") &&
   nvimSrc.includes("parameters = {") &&
-  nvimSrc.includes("handlers = {");
+  nvimSrc.includes("handlers = {") &&
+  nvimSrc.includes("form_messages = helpers.form_messages") &&
+  nvimSrc.includes("build_messages = helpers.build_messages");
 
 const child = spawn(binPath, [], { cwd: root, stdio: ["pipe", "pipe", "pipe"] });
 child.stdin.on("error", () => {});
