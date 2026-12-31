@@ -174,5 +174,5 @@
 <rect x="504" y="696" width="408" height="28" rx="4" fill="#1d1214" stroke="#4c1c25" stroke-width="0.9" />
 <text x="708" y="714" text-anchor="middle" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700">167× faster vs Python · 31.5× vs TS</text>
   <line x1="32" y1="768" x2="928" y2="768" stroke="#1f1e1d" stroke-width="1" />
-  <text x="480" y="786" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.4">Blood v0.0.28 · -O3 LTO · 57/57 RFC 8259 + ACP v1 conformance · Full tables in bench/README.md</text>
+  <text x="480" y="786" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.4">Blood v0.0.28 · -O3 LTO · 57/57 strict-profile conformance · Full tables in bench/README.md</text>
 </svg>

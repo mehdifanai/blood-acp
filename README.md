@@ -83,7 +83,7 @@ provide { MockPromptTransport } {
   <img src="docs/assets/benchmarks.svg" alt="blood-acp v0.2.2 benchmark comparison against C++20, Rust stdlib, Rust serde_json, TypeScript SDK, and Python SDK" width="100%" />
 </p>
 
-Every compiled peer passes the identical `57/57` RFC 8259 + ACP v1 conformance gate (`-O3 LTO`, `64 KiB` stdio; `> 1.00×` = Blood faster, `< 1.00×` = peer faster):
+Every compiled peer passes the identical `57/57` strict-profile conformance gate (`-O3 LTO`, `64 KiB` stdio; `> 1.00×` = Blood faster, `< 1.00×` = peer faster):
 
 | Target (`session/prompt` live stdio) | macOS arm64 (`50k` pipe) | Windows x64 (`10k` stream) | Cold Start (macOS / Win) | Artifact |
 |---|---:|---:|---:|---:|
