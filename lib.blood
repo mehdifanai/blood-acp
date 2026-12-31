@@ -371,62 +371,138 @@ fn encode_error_raw_id(raw_id_json: str, code: RpcErrorCode, message: str) -> st
     "{\"jsonrpc\":\"2.0\",\"id\":${raw_id_json},\"error\":${err_json}}\n"
 }
 
+@inline
 fn is_json_ws(c: u8) -> bool {
     c == 32 || c == 9 || c == 10 || c == 13
 }
 
+@inline
 fn is_hex_digit(c: u8) -> bool {
     (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
 }
 
+@inline
+@overflow(wrap)
 fn skip_json_ws(b: [u8], start: u64) -> u64 {
+    let n = b.len()
+    if start < n && b[start] > 32 {
+        return start
+    }
     let i = start
-    while i < b.len() && is_json_ws(b[i]) {
+    while i < n && is_json_ws(b[i]) {
         i += 1
     }
     i
 }
 
-fn scan_json_str_bytes(b: [u8], start: u64) -> (bool, u64) {
-    if start >= b.len() || b[start] != 34 {
-        return (false, start)
+@inline
+@overflow(wrap)
+fn trim_bom_ws_bytes(b: [u8]) -> (u64, u64) {
+    let len = b.len()
+    if len == 0 {
+        return (0, 0)
     }
-    let i = start + 1
-    while i < b.len() {
+    if b[0] > 32 && b[0] != 239 {
+        let end = len
+        if b[end - 1] > 32 {
+            return (0, end)
+        }
+        while end > 0 && is_json_ws(b[end - 1]) {
+            end -= 1
+        }
+        return (0, end)
+    }
+    let start: u64 = 0
+    while start < len && is_json_ws(b[start]) {
+        start += 1
+    }
+    if start + 3 <= len && b[start] == 239 && b[start + 1] == 187 && b[start + 2] == 191 {
+        start += 3
+        while start < len && is_json_ws(b[start]) {
+            start += 1
+        }
+    }
+    let end = len
+    while end > start && is_json_ws(b[end - 1]) {
+        end -= 1
+    }
+    (start, end)
+}
+
+@overflow(wrap)
+fn scan_json_str_span_slow(b: [u8], start: u64, first_stop: u64) -> (bool, u64, bool) {
+    let n = b.len()
+    let i = first_stop
+    let has_escape = false
+    let has_non_ascii = false
+    while i < n {
         let c = b[i]
         if c == 34 {
-            return (true, i + 1)
+            if has_non_ascii && !std.bytes.is_valid_utf8(b[start + 1..i]) {
+                return (false, i, has_escape)
+            }
+            return (true, i + 1, has_escape)
         }
         if c < 32 {
-            return (false, i)
+            return (false, i, has_escape)
         }
         if c == 92 {
+            has_escape = true
             i += 1
-            if i >= b.len() {
-                return (false, i)
+            if i >= n {
+                return (false, i, true)
             }
             let e = b[i]
             if e == 34 || e == 92 || e == 47 || e == 98 || e == 102 || e == 110 || e == 114 || e == 116 {
-                i += 1
+                i = std.json.stop_at(b, i + 1)
                 continue
             }
             if e == 117 {
-                if i + 4 >= b.len() {
-                    return (false, i)
+                if i + 4 >= n {
+                    return (false, i, true)
                 }
                 if !is_hex_digit(b[i + 1]) || !is_hex_digit(b[i + 2]) || !is_hex_digit(b[i + 3]) || !is_hex_digit(b[i + 4]) {
-                    return (false, i)
+                    return (false, i, true)
                 }
-                i += 5
+                i = std.json.stop_at(b, i + 5)
                 continue
             }
-            return (false, i)
+            return (false, i, true)
+        }
+        if c >= 128 {
+            has_non_ascii = true
         }
         i += 1
+        if i < n && b[i] >= 32 && b[i] < 128 && b[i] != 34 && b[i] != 92 {
+            i = std.json.stop_at(b, i)
+        }
     }
-    (false, i)
+    (false, i, has_escape)
 }
 
+@inline
+@overflow(wrap)
+fn scan_json_str_span(b: [u8], start: u64) -> (bool, u64, bool) {
+    let n = b.len()
+    if start >= n || b[start] != 34 {
+        return (false, start, false)
+    }
+    let stop = std.json.stop_at(b, start + 1)
+    if stop < n && b[stop] == 34 {
+        return (true, stop + 1, false)
+    }
+    scan_json_str_span_slow(b, start, stop)
+}
+
+@inline
+@overflow(wrap)
+fn scan_json_str_bytes(b: [u8], start: u64) -> (bool, u64) {
+    let (ok, end_i, _) = scan_json_str_span(b, start)
+    (ok, end_i)
+}
+
+@inline
+@overflow(wrap)
 fn scan_json_num_bytes(b: [u8], start: u64) -> (bool, u64) {
     let i = start
     if i < b.len() && b[i] == 45 {
@@ -479,6 +555,7 @@ fn acp_error_detail(err: AcpError) -> str {
     }
 }
 
+@overflow(wrap)
 fn scan_json_val_bytes(b: [u8], start: u64, depth: u64) -> (bool, u64) {
     let i = skip_json_ws(b, start)
     if i >= b.len() {
@@ -614,27 +691,16 @@ fn is_complete_json_object_bytes(b: [u8]) -> bool {
 }
 
 fn strip_bom_trim(line: str) -> str {
-    let start: u64 = 0
-    let len = line.len()
-    while start < len && is_json_ws(line.byte(start)) {
-        start += 1
-    }
-    if start + 3 <= len && line.byte(start) == 239 && line.byte(start + 1) == 187 && line.byte(start + 2) == 191 {
-        start += 3
-        while start < len && is_json_ws(line.byte(start)) {
-            start += 1
-        }
-    }
-    let end = len
-    while end > start && is_json_ws(line.byte(end - 1)) {
-        end -= 1
-    }
-    if start == 0 && end == len {
+    let raw: [u8] = line
+    let (start, end) = trim_bom_ws_bytes(raw)
+    if start == 0 && end == line.len() {
         return line.clone()
     }
     line[start..end].clone()
 }
 
+@inline
+@overflow(wrap)
 fn parse_hex4_u64(b: [u8], pos: u64) -> u64 {
     let acc: u64 = 0
     let k: u64 = 0
@@ -653,6 +719,8 @@ fn parse_hex4_u64(b: [u8], pos: u64) -> u64 {
     acc
 }
 
+@inline
+@overflow(wrap)
 fn next_decoded_ascii_byte(b: [u8], pos: u64, end_excl: u64) -> (bool, u64, u64) {
     if pos >= end_excl {
         return (false, 0, pos)
@@ -681,6 +749,7 @@ fn next_decoded_ascii_byte(b: [u8], pos: u64, end_excl: u64) -> (bool, u64, u64)
     (true, mapped, pos + 2)
 }
 
+@inline
 fn json_key_equals_ascii(b: [u8], quote_start: u64, after_quote: u64, target: [u8]) -> bool {
     let end_excl = after_quote - 1
     let cur = quote_start + 1
@@ -694,6 +763,866 @@ fn json_key_equals_ascii(b: [u8], quote_start: u64, after_quote: u64, target: [u
         ti += 1
     }
     cur == end_excl
+}
+
+@derive(Copy)
+priv struct SpanInfo {
+    present: bool,
+    start: u64,
+    end: u64,
+    has_escape: bool,
+}
+
+@inline
+priv fn empty_span() -> SpanInfo {
+    SpanInfo { present: false, start: 0, end: 0, has_escape: false }
+}
+
+priv struct RpcObjectIndex {
+    syntax_ok: bool,
+    is_object: bool,
+    jsonrpc: SpanInfo,
+    id: SpanInfo,
+    method: SpanInfo,
+    params: SpanInfo,
+    has_result: bool,
+    has_error: bool,
+}
+
+@inline
+priv fn invalid_rpc_index() -> RpcObjectIndex {
+    RpcObjectIndex {
+        syntax_ok: false,
+        is_object: false,
+        jsonrpc: empty_span(),
+        id: empty_span(),
+        method: empty_span(),
+        params: empty_span(),
+        has_result: false,
+        has_error: false,
+    }
+}
+
+/// Single-pass RFC 8259 + RFC 3629 validator and top-level (`depth == 1`) JSON-RPC 2.0 field indexer.
+/// Records the first occurrence of `"jsonrpc"`, `"id"`, `"method"`, `"params"`, `"result"`, and `"error"`,
+/// matching both unescaped ASCII keys and `\uXXXX`-escaped keys while validating the entire document once.
+@overflow(wrap)
+fn validate_and_index_rpc_object(b: [u8]) -> RpcObjectIndex {
+    let start = skip_json_ws(b, 0)
+    if start >= b.len() {
+        return invalid_rpc_index()
+    }
+    if b[start] != 123 {
+        let (ok, end_i) = scan_json_val_bytes(b, start, 0)
+        if !ok || skip_json_ws(b, end_i) != b.len() {
+            return invalid_rpc_index()
+        }
+        return RpcObjectIndex {
+            syntax_ok: true,
+            is_object: false,
+            jsonrpc: empty_span(),
+            id: empty_span(),
+            method: empty_span(),
+            params: empty_span(),
+            has_result: false,
+            has_error: false,
+        }
+    }
+    let idx = RpcObjectIndex {
+        syntax_ok: true,
+        is_object: true,
+        jsonrpc: empty_span(),
+        id: empty_span(),
+        method: empty_span(),
+        params: empty_span(),
+        has_result: false,
+        has_error: false,
+    }
+    let p = skip_json_ws(b, start + 1)
+    if p < b.len() && b[p] == 125 {
+        if skip_json_ws(b, p + 1) != b.len() {
+            return invalid_rpc_index()
+        }
+        return idx
+    }
+    loop {
+        p = skip_json_ws(b, p)
+        let (kok, key_end, key_esc) = scan_json_str_span(b, p)
+        if !kok {
+            return invalid_rpc_index()
+        }
+        let colon = skip_json_ws(b, key_end)
+        if colon >= b.len() || b[colon] != 58 {
+            return invalid_rpc_index()
+        }
+        let val_start = skip_json_ws(b, colon + 1)
+        if val_start >= b.len() {
+            return invalid_rpc_index()
+        }
+        let vok = false
+        let val_end: u64 = val_start
+        let val_esc = false
+        if b[val_start] == 34 {
+            let (so, se, sesc) = scan_json_str_span(b, val_start)
+            vok = so
+            val_end = se
+            val_esc = sesc
+        } else {
+            let (vo, ve) = scan_json_val_bytes(b, val_start, 1)
+            vok = vo
+            val_end = ve
+        }
+        if !vok {
+            return invalid_rpc_index()
+        }
+        let span = SpanInfo { present: true, start: val_start, end: val_end, has_escape: val_esc }
+        if !key_esc {
+            let ks = p + 1
+            let ke = key_end - 1
+            let klen = ke - ks
+            if klen == 2 {
+                if !idx.id.present && b[ks] == 'i' && b[ks + 1] == 'd' {
+                    idx.id = span
+                }
+            } else if klen == 5 {
+                if !idx.has_error && std.bytes.eq(b[ks..ke], b"error") {
+                    idx.has_error = true
+                }
+            } else if klen == 6 {
+                let c0 = b[ks]
+                if c0 == 'm' {
+                    if !idx.method.present && std.bytes.eq(b[ks..ke], b"method") {
+                        idx.method = span
+                    }
+                } else if c0 == 'p' {
+                    if !idx.params.present && std.bytes.eq(b[ks..ke], b"params") {
+                        idx.params = span
+                    }
+                } else if c0 == 'r' {
+                    if !idx.has_result && std.bytes.eq(b[ks..ke], b"result") {
+                        idx.has_result = true
+                    }
+                }
+            } else if klen == 7 {
+                if !idx.jsonrpc.present && std.bytes.eq(b[ks..ke], b"jsonrpc") {
+                    idx.jsonrpc = span
+                }
+            }
+        } else {
+            if !idx.id.present && json_key_equals_ascii(b, p, key_end, b"id") {
+                idx.id = span
+            } else if !idx.jsonrpc.present && json_key_equals_ascii(b, p, key_end, b"jsonrpc") {
+                idx.jsonrpc = span
+            } else if !idx.method.present && json_key_equals_ascii(b, p, key_end, b"method") {
+                idx.method = span
+            } else if !idx.params.present && json_key_equals_ascii(b, p, key_end, b"params") {
+                idx.params = span
+            } else if !idx.has_result && json_key_equals_ascii(b, p, key_end, b"result") {
+                idx.has_result = true
+            } else if !idx.has_error && json_key_equals_ascii(b, p, key_end, b"error") {
+                idx.has_error = true
+            }
+        }
+        p = skip_json_ws(b, val_end)
+        if p >= b.len() {
+            return invalid_rpc_index()
+        }
+        if b[p] == 125 {
+            if skip_json_ws(b, p + 1) != b.len() {
+                return invalid_rpc_index()
+            }
+            return idx
+        }
+        if b[p] != 44 {
+            return invalid_rpc_index()
+        }
+        p += 1
+    }
+}
+
+@inline
+fn json_span_equals_ascii(b: [u8], span: SpanInfo, target: [u8]) -> bool {
+    if !span.present || span.end < span.start + 2 || b[span.start] != 34 {
+        return false
+    }
+    if !span.has_escape {
+        return std.bytes.eq(b[span.start + 1..span.end - 1], target)
+    }
+    json_key_equals_ascii(b, span.start, span.end, target)
+}
+
+@inline
+fn json_key_matches_lit(b: [u8], k_start: u64, k_end: u64, k_esc: bool, target: [u8]) -> bool {
+    if !k_esc {
+        return (k_end - k_start == target.len() + 2) && std.bytes.eq(b[k_start + 1..k_end - 1], target)
+    }
+    json_key_equals_ascii(b, k_start, k_end, target)
+}
+
+/// Parse an unsigned 64-bit JSON integer token `b[start..end]` with exact `std.u64.MAX` overflow checks.
+/// Rejects negative numbers, `-0`, fractions, exponents, strings, and `null`.
+@inline
+fn parse_u64_json_span(b: [u8], start: u64, end: u64) -> (bool, u64) {
+    if start >= end || end > b.len() {
+        return (false, 0)
+    }
+    let len = end - start
+    if len > 20 {
+        return (false, 0)
+    }
+    if len > 1 && b[start] == 48 {
+        return (false, 0)
+    }
+    let limit = if len == 20 { start + 19 } else { end }
+    let acc: u64 = 0
+    let i = start
+    while i < limit {
+        let c = b[i]
+        if c < 48 || c > 57 {
+            return (false, 0)
+        }
+        acc = (acc * 10) + (c - 48).to_u64()
+        i += 1
+    }
+    if len == 20 {
+        let last_c = b[start + 19]
+        if last_c < 48 || last_c > 57 {
+            return (false, 0)
+        }
+        let d = (last_c - 48).to_u64()
+        if acc > 1844674407370955161 || (acc == 1844674407370955161 && d > 5) {
+            return (false, 0)
+        }
+        acc = (acc * 10) + d
+    }
+    (true, acc)
+}
+
+fn unescape_json_str_append(b: [u8], quote_start: u64, after_quote: u64, mut dst: std.bytes.Bytes) {
+    let end_excl = after_quote - 1
+    let pos = quote_start + 1
+    while pos < end_excl {
+        let next_bs = std.bytes.find_byte(b, pos, end_excl, '\\')
+        if next_bs > pos {
+            dst.push_bytes(b[pos..next_bs])
+        }
+        if next_bs >= end_excl {
+            break
+        }
+        match std.json.decode_escape_at(b, next_bs, .Replace) {
+            .Some(dec) => {
+                let _ = dst.push_scalar(dec.cp)
+                pos = dec.next
+            }
+            .None => {
+                pos = next_bs + 1
+            }
+        }
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn skip_prevalidated_str(b: [u8], quote_start: u64) -> (u64, bool) {
+    let n = b.len()
+    let stop = std.json.stop_at(b, quote_start + 1)
+    if stop < n && b[stop] == 34 {
+        return (stop + 1, false)
+    }
+    let i = stop
+    let has_esc = false
+    while i < n {
+        let c = b[i]
+        if c == 34 {
+            return (i + 1, has_esc)
+        }
+        if c == 92 {
+            has_esc = true
+            i += 2
+            continue
+        }
+        i += 1
+        if i < n && b[i] >= 32 && b[i] < 128 && b[i] != 34 && b[i] != 92 {
+            i = std.json.stop_at(b, i)
+        }
+    }
+    (n, has_esc)
+}
+
+@inline
+@overflow(wrap)
+priv fn skip_prevalidated_val(b: [u8], val_start: u64) -> u64 {
+    let n = b.len()
+    let c = b[val_start]
+    if c == 34 {
+        let (end_s, _) = skip_prevalidated_str(b, val_start)
+        return end_s
+    }
+    if c == 123 || c == 91 {
+        let depth: u64 = 1
+        let i = val_start + 1
+        while i < n {
+            let ch = b[i]
+            if ch == 34 {
+                let (after_s, _) = skip_prevalidated_str(b, i)
+                i = after_s
+                continue
+            }
+            if ch == 123 || ch == 91 {
+                depth += 1
+            } else if ch == 125 || ch == 93 {
+                depth -= 1
+                if depth == 0 {
+                    return i + 1
+                }
+            }
+            i += 1
+        }
+        return n
+    }
+    let i = val_start + 1
+    while i < n {
+        let ch = b[i]
+        if ch <= 32 || ch == 44 || ch == 125 || ch == 93 {
+            return i
+        }
+        i += 1
+    }
+    n
+}
+
+priv fn validate_fs_caps_obj_bytes(b: [u8], start: u64) -> bool {
+    if start >= b.len() || b[start] != 123 {
+        return false
+    }
+    let p = skip_json_ws(b, start + 1)
+    if p < b.len() && b[p] == 125 {
+        return true
+    }
+    let seen_r = false
+    let seen_w = false
+    loop {
+        p = skip_json_ws(b, p)
+        let (kend, kesc) = skip_prevalidated_str(b, p)
+        let colon = skip_json_ws(b, kend)
+        let vs = skip_json_ws(b, colon + 1)
+        let ve = skip_prevalidated_val(b, vs)
+        if !seen_r && json_key_matches_lit(b, p, kend, kesc, b"readTextFile") {
+            seen_r = true
+            let c0 = b[vs]
+            if c0 != 'n' && c0 != 't' && c0 != 'f' {
+                return false
+            }
+        } else if !seen_w && json_key_matches_lit(b, p, kend, kesc, b"writeTextFile") {
+            seen_w = true
+            let c0 = b[vs]
+            if c0 != 'n' && c0 != 't' && c0 != 'f' {
+                return false
+            }
+        }
+        p = skip_json_ws(b, ve)
+        if b[p] == 125 {
+            return true
+        }
+        p += 1
+    }
+}
+
+priv fn validate_client_caps_obj_bytes(b: [u8], start: u64) -> bool {
+    if start >= b.len() || b[start] != 123 {
+        return false
+    }
+    let p = skip_json_ws(b, start + 1)
+    if p < b.len() && b[p] == 125 {
+        return true
+    }
+    let seen_term = false
+    let seen_fs = false
+    loop {
+        p = skip_json_ws(b, p)
+        let (kend, kesc) = skip_prevalidated_str(b, p)
+        let colon = skip_json_ws(b, kend)
+        let vs = skip_json_ws(b, colon + 1)
+        let ve = skip_prevalidated_val(b, vs)
+        if !seen_term && json_key_matches_lit(b, p, kend, kesc, b"terminal") {
+            seen_term = true
+            let c0 = b[vs]
+            if c0 != 'n' && c0 != 't' && c0 != 'f' {
+                return false
+            }
+        } else if !seen_fs && json_key_matches_lit(b, p, kend, kesc, b"fs") {
+            seen_fs = true
+            if b[vs] != 'n' && !validate_fs_caps_obj_bytes(b, vs) {
+                return false
+            }
+        }
+        p = skip_json_ws(b, ve)
+        if b[p] == 125 {
+            return true
+        }
+        p += 1
+    }
+}
+
+priv fn validate_client_info_obj_bytes(b: [u8], start: u64) -> bool {
+    if start >= b.len() || b[start] != 123 {
+        return false
+    }
+    let p = skip_json_ws(b, start + 1)
+    if p < b.len() && b[p] == 125 {
+        return true
+    }
+    let seen_name = false
+    let seen_ver = false
+    loop {
+        p = skip_json_ws(b, p)
+        let (kend, kesc) = skip_prevalidated_str(b, p)
+        let colon = skip_json_ws(b, kend)
+        let vs = skip_json_ws(b, colon + 1)
+        let ve = skip_prevalidated_val(b, vs)
+        if !seen_name && json_key_matches_lit(b, p, kend, kesc, b"name") {
+            seen_name = true
+            if b[vs] != 'n' && b[vs] != 34 {
+                return false
+            }
+        } else if !seen_ver && json_key_matches_lit(b, p, kend, kesc, b"version") {
+            seen_ver = true
+            if b[vs] != 'n' && b[vs] != 34 {
+                return false
+            }
+        }
+        p = skip_json_ws(b, ve)
+        if b[p] == 125 {
+            return true
+        }
+        p += 1
+    }
+}
+
+priv fn validate_initialize_params_bytes(b: [u8], params: SpanInfo) -> bool {
+    if !params.present || params.start >= b.len() || b[params.start] != 123 {
+        return false
+    }
+    let p = skip_json_ws(b, params.start + 1)
+    if p < b.len() && b[p] == 125 {
+        return false
+    }
+    let seen_proto = false
+    let proto_ok = false
+    let seen_caps = false
+    let seen_info = false
+    loop {
+        p = skip_json_ws(b, p)
+        let (kend, kesc) = skip_prevalidated_str(b, p)
+        let colon = skip_json_ws(b, kend)
+        let vs = skip_json_ws(b, colon + 1)
+        let ve = skip_prevalidated_val(b, vs)
+        if !seen_proto && json_key_matches_lit(b, p, kend, kesc, b"protocolVersion") {
+            seen_proto = true
+            let (uok, _) = parse_u64_json_span(b, vs, ve)
+            if !uok {
+                return false
+            }
+            proto_ok = true
+        } else if !seen_caps && json_key_matches_lit(b, p, kend, kesc, b"clientCapabilities") {
+            seen_caps = true
+            if b[vs] != 'n' && !validate_client_caps_obj_bytes(b, vs) {
+                return false
+            }
+        } else if !seen_info && json_key_matches_lit(b, p, kend, kesc, b"clientInfo") {
+            seen_info = true
+            if b[vs] != 'n' && !validate_client_info_obj_bytes(b, vs) {
+                return false
+            }
+        }
+        p = skip_json_ws(b, ve)
+        if b[p] == 125 {
+            break
+        }
+        p += 1
+    }
+    seen_proto && proto_ok
+}
+
+@inline
+priv fn validate_new_session_params_bytes(b: [u8], params: SpanInfo) -> bool {
+    if !params.present || params.start >= b.len() || b[params.start] != 123 {
+        return false
+    }
+    let p = skip_json_ws(b, params.start + 1)
+    if p < b.len() && b[p] == 125 {
+        return false
+    }
+    let seen_cwd = false
+    let cwd_ok = false
+    let seen_mcp = false
+    loop {
+        p = skip_json_ws(b, p)
+        let (kend, kesc) = skip_prevalidated_str(b, p)
+        let colon = skip_json_ws(b, kend)
+        let vs = skip_json_ws(b, colon + 1)
+        let ve = skip_prevalidated_val(b, vs)
+        if !seen_cwd && json_key_matches_lit(b, p, kend, kesc, b"cwd") {
+            seen_cwd = true
+            if b[vs] != 34 {
+                return false
+            }
+            cwd_ok = true
+        } else if !seen_mcp && json_key_matches_lit(b, p, kend, kesc, b"mcpServers") {
+            seen_mcp = true
+            if b[vs] != 'n' && b[vs] != 91 {
+                return false
+            }
+        }
+        p = skip_json_ws(b, ve)
+        if b[p] == 125 {
+            break
+        }
+        p += 1
+    }
+    seen_cwd && cwd_ok
+}
+
+@overflow(wrap)
+priv fn validate_prompt_array_in_place(b: [u8], arr_start: u64) -> (bool, u64, SpanInfo) {
+    if arr_start >= b.len() || b[arr_start] != 91 {
+        return (false, arr_start, empty_span())
+    }
+    let p = skip_json_ws(b, arr_start + 1)
+    if p < b.len() && b[p] == 93 {
+        return (false, p + 1, empty_span())
+    }
+    let first_text = empty_span()
+    loop {
+        p = skip_json_ws(b, p)
+        if p >= b.len() || b[p] != 123 {
+            return (false, p, empty_span())
+        }
+        let ep = skip_json_ws(b, p + 1)
+        if ep < b.len() && b[ep] == 125 {
+            return (false, ep + 1, empty_span())
+        }
+        let seen_type = false
+        let seen_text = false
+        let type_span = empty_span()
+        let text_span = empty_span()
+        loop {
+            ep = skip_json_ws(b, ep)
+            let (kend, kesc) = skip_prevalidated_str(b, ep)
+            let colon = skip_json_ws(b, kend)
+            let vs = skip_json_ws(b, colon + 1)
+            let ve: u64 = vs
+            let vesc = false
+            if b[vs] == 34 {
+                let (se, sesc) = skip_prevalidated_str(b, vs)
+                ve = se
+                vesc = sesc
+            } else {
+                ve = skip_prevalidated_val(b, vs)
+            }
+            if !kesc {
+                if kend - ep == 6 && b[ep + 1] == 't' {
+                    if !seen_type && b[ep + 2] == 'y' && b[ep + 3] == 'p' && b[ep + 4] == 'e' {
+                        seen_type = true
+                        type_span = SpanInfo { present: true, start: vs, end: ve, has_escape: vesc }
+                    } else if !seen_text && b[ep + 2] == 'e' && b[ep + 3] == 'x' && b[ep + 4] == 't' {
+                        seen_text = true
+                        text_span = SpanInfo { present: true, start: vs, end: ve, has_escape: vesc }
+                    }
+                }
+            } else {
+                if !seen_type && json_key_equals_ascii(b, ep, kend, b"type") {
+                    seen_type = true
+                    type_span = SpanInfo { present: true, start: vs, end: ve, has_escape: vesc }
+                } else if !seen_text && json_key_equals_ascii(b, ep, kend, b"text") {
+                    seen_text = true
+                    text_span = SpanInfo { present: true, start: vs, end: ve, has_escape: vesc }
+                }
+            }
+            ep = skip_json_ws(b, ve)
+            if b[ep] == 125 {
+                p = ep + 1
+                break
+            }
+            ep += 1
+        }
+        if !seen_type || b[type_span.start] != 34 {
+            return (false, p, empty_span())
+        }
+        if json_span_equals_ascii(b, type_span, b"text") {
+            if !seen_text || b[text_span.start] != 34 {
+                return (false, p, empty_span())
+            }
+            if !first_text.present {
+                first_text = text_span
+            }
+        }
+        p = skip_json_ws(b, p)
+        if b[p] == 93 {
+            if !first_text.present {
+                return (false, p + 1, empty_span())
+            }
+            return (true, p + 1, first_text)
+        }
+        p += 1
+    }
+}
+
+@inline
+priv fn validate_prompt_params_bytes(b: [u8], params: SpanInfo) -> (bool, SpanInfo, SpanInfo) {
+    if !params.present || params.start >= b.len() || b[params.start] != 123 {
+        return (false, empty_span(), empty_span())
+    }
+    let p = skip_json_ws(b, params.start + 1)
+    if p < b.len() && b[p] == 125 {
+        return (false, empty_span(), empty_span())
+    }
+    let seen_sess = false
+    let sess_span = empty_span()
+    let seen_prompt = false
+    let first_text = empty_span()
+    loop {
+        p = skip_json_ws(b, p)
+        let (kend, kesc) = skip_prevalidated_str(b, p)
+        let colon = skip_json_ws(b, kend)
+        let vs = skip_json_ws(b, colon + 1)
+        let ve: u64 = vs
+        if !seen_sess && json_key_matches_lit(b, p, kend, kesc, b"sessionId") {
+            seen_sess = true
+            if b[vs] != 34 {
+                return (false, empty_span(), empty_span())
+            }
+            let (se, sesc) = skip_prevalidated_str(b, vs)
+            ve = se
+            sess_span = SpanInfo { present: true, start: vs, end: se, has_escape: sesc }
+        } else if !seen_prompt && json_key_matches_lit(b, p, kend, kesc, b"prompt") {
+            seen_prompt = true
+            let (aok, ae, ft) = validate_prompt_array_in_place(b, vs)
+            if !aok {
+                return (false, empty_span(), empty_span())
+            }
+            ve = ae
+            first_text = ft
+        } else {
+            ve = skip_prevalidated_val(b, vs)
+        }
+        p = skip_json_ws(b, ve)
+        if b[p] == 125 {
+            break
+        }
+        p += 1
+    }
+    if !seen_sess || !seen_prompt || !sess_span.present || !first_text.present {
+        return (false, empty_span(), empty_span())
+    }
+    (true, sess_span, first_text)
+}
+
+fn write_error_bytes(id: u64, has_id: bool, code: RpcErrorCode, message: str, mut out: std.bytes.Bytes) {
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    if has_id {
+        out.push_u64(id)
+    } else {
+        out.push_str("null")
+    }
+    out.push_str(",\"error\":{\"code\":")
+    out.push_i64(error_code_value(code))
+    out.push_str(",\"message\":")
+    std.json.push_str(mut out, message)
+    out.push_str("}}\n")
+}
+
+fn write_method_not_found_bytes(id: u64, b: [u8], method_span: SpanInfo, mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) {
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    out.push_u64(id)
+    out.push_str(",\"error\":{\"code\":-32601,\"message\":")
+    if !method_span.has_escape {
+        out.push_str("\"unsupported method: ")
+        out.push_bytes(b[method_span.start + 1..method_span.end - 1])
+        out.push_str("\"}}\n")
+    } else {
+        scratch.clear()
+        scratch.push_str("unsupported method: ")
+        unescape_json_str_append(b, method_span.start, method_span.end, mut scratch)
+        std.json.push_str_bytes(mut out, scratch.view_of())
+        out.push_str("}}\n")
+    }
+}
+
+/// Match `method_span` to: 1 = `initialize`, 2 = `session/new`, 3 = `session/prompt`, 4 = `session/cancel`, 0 = unknown.
+@inline
+fn classify_acp_method(b: [u8], method_span: SpanInfo, mut scratch: std.bytes.Bytes) -> u8 {
+    if !method_span.has_escape {
+        let ms = method_span.start + 1
+        let me = method_span.end - 1
+        let mlen = me - ms
+        if mlen == 14 {
+            if std.bytes.eq(b[ms..me], b"session/prompt") {
+                return 3
+            }
+            if std.bytes.eq(b[ms..me], b"session/cancel") {
+                return 4
+            }
+            return 0
+        }
+        if mlen == 11 {
+            if std.bytes.eq(b[ms..me], b"session/new") {
+                return 2
+            }
+            return 0
+        }
+        if mlen == 10 {
+            if std.bytes.eq(b[ms..me], b"initialize") {
+                return 1
+            }
+            return 0
+        }
+        return 0
+    }
+    scratch.clear()
+    unescape_json_str_append(b, method_span.start, method_span.end, mut scratch)
+    let mv = scratch.view_of()
+    let mlen = mv.len()
+    if mlen == 14 {
+        if std.bytes.eq(mv, b"session/prompt") {
+            return 3
+        }
+        if std.bytes.eq(mv, b"session/cancel") {
+            return 4
+        }
+        return 0
+    }
+    if mlen == 11 && std.bytes.eq(mv, b"session/new") {
+        return 2
+    }
+    if mlen == 10 && std.bytes.eq(mv, b"initialize") {
+        return 1
+    }
+    0
+}
+
+/// Core zero-allocation ACP v1 JSON-RPC 2.0 router writing NDJSON replies directly into `out`.
+/// `b` must be already trimmed with `trim_bom_ws_bytes` and non-empty.
+/// Returns the number of `\n`-terminated frames appended (`0`, `1`, or `2`).
+fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) -> u64 {
+    let idx = validate_and_index_rpc_object(b)
+    if !idx.syntax_ok {
+        write_error_bytes(0, false, .ParseError, "malformed RFC 8259 JSON or nesting depth > 64", mut out)
+        return 1
+    }
+    if !idx.is_object {
+        write_error_bytes(0, false, .InvalidRequest, "JSON-RPC 2.0 frame must be a JSON object", mut out)
+        return 1
+    }
+    // Ignore incoming JSON-RPC 2.0 response frames (`result` or `error` without `method`)
+    // BEFORE `id` parsing, preventing `-32600` ping-pong loops on `"id": null` or string IDs.
+    if !idx.method.present && (idx.has_result || idx.has_error) {
+        if json_span_equals_ascii(b, idx.jsonrpc, b"2.0") {
+            return 0
+        }
+    }
+    let has_id = false
+    let id_val: u64 = 0
+    if idx.id.present {
+        let (id_ok, parsed_id) = parse_u64_json_span(b, idx.id.start, idx.id.end)
+        if !id_ok {
+            write_error_bytes(0, false, .InvalidRequest, "id must be a u64 integer in blood-acp v0.2.1", mut out)
+            return 1
+        }
+        has_id = true
+        id_val = parsed_id
+    }
+    if !json_span_equals_ascii(b, idx.jsonrpc, b"2.0") {
+        write_error_bytes(id_val, has_id, .InvalidRequest, "missing or invalid jsonrpc 2.0 field", mut out)
+        return 1
+    }
+    if !idx.method.present {
+        write_error_bytes(id_val, has_id, .InvalidRequest, "missing required method field", mut out)
+        return 1
+    }
+    if b[idx.method.start] != 34 {
+        write_error_bytes(id_val, has_id, .InvalidRequest, "method field must be a string", mut out)
+        return 1
+    }
+    let mkind = classify_acp_method(b, idx.method, mut scratch)
+    if mkind == 3 {
+        if !has_id {
+            return 0
+        }
+        let (pok, sess_span, first_text) = validate_prompt_params_bytes(b, idx.params)
+        if !pok {
+            write_error_bytes(id_val, true, .InvalidParams, "invalid or missing session/prompt params", mut out)
+            return 1
+        }
+        out.push_str("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":")
+        if !sess_span.has_escape {
+            out.push_bytes(b[sess_span.start..sess_span.end])
+        } else {
+            scratch.clear()
+            unescape_json_str_append(b, sess_span.start, sess_span.end, mut scratch)
+            std.json.push_str_bytes(mut out, scratch.view_of())
+        }
+        if !first_text.has_escape {
+            out.push_str(",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"echo(blood-acp): ")
+            out.push_bytes(b[first_text.start + 1..first_text.end - 1])
+            out.push_str("\"}}}}\n")
+        } else {
+            out.push_str(",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":")
+            scratch.clear()
+            scratch.push_str("echo(blood-acp): ")
+            unescape_json_str_append(b, first_text.start, first_text.end, mut scratch)
+            std.json.push_str_bytes(mut out, scratch.view_of())
+            out.push_str("}}}}\n")
+        }
+        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+        out.push_u64(id_val)
+        out.push_str(",\"result\":{\"stopReason\":\"end_turn\"}}\n")
+        return 2
+    }
+    if mkind == 2 {
+        if !has_id {
+            return 0
+        }
+        if !validate_new_session_params_bytes(b, idx.params) {
+            write_error_bytes(id_val, true, .InvalidParams, "invalid or missing session/new params", mut out)
+            return 1
+        }
+        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+        out.push_u64(id_val)
+        out.push_str(",\"result\":{\"sessionId\":\"sess_blood_01\"}}\n")
+        return 1
+    }
+    if mkind == 1 {
+        if !has_id {
+            return 0
+        }
+        if !validate_initialize_params_bytes(b, idx.params) {
+            write_error_bytes(id_val, true, .InvalidParams, "invalid or missing initialize params", mut out)
+            return 1
+        }
+        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+        out.push_u64(id_val)
+        out.push_str(",\"result\":{\"protocolVersion\":")
+        out.push_u64(PROTOCOL_VERSION)
+        out.push_str(",\"agentCapabilities\":{\"loadSession\":false,\"promptCapabilities\":{\"image\":false,\"embeddedContext\":false}},\"agentInfo\":{\"name\":")
+        std.json.push_str(mut out, agent_name)
+        out.push_str(",\"version\":")
+        std.json.push_str(mut out, agent_version)
+        out.push_str("}}}\n")
+        return 1
+    }
+    if mkind == 4 {
+        if has_id {
+            write_error_bytes(id_val, true, .InvalidRequest, "session/cancel must be a notification without id", mut out)
+            return 1
+        }
+        return 0
+    }
+    if has_id {
+        write_method_not_found_bytes(id_val, b, idx.method, mut out, mut scratch)
+        return 1
+    }
+    0
 }
 
 fn has_top_level_key_named(b: [u8], key_name: str) -> bool {
@@ -1324,122 +2253,25 @@ pub layer StdioTransport: Transport needs { std.sys.Stdio } {
 /// Pure ACP v1 echo agent router: RFC 8259 validated JSON-RPC 2.0 parse emitting
 /// official camelCase NDJSON responses and `session/update` streaming chunks.
 pub fn handle_agent_line(line: str, agent_name: str, agent_version: str) -> Vec<str> {
-    let trimmed = strip_bom_trim(line)
-    if trimmed.is_empty() {
+    let raw: [u8] = line
+    let (start, end) = trim_bom_ws_bytes(raw)
+    if start >= end {
         return [encode_error(0, false, .InvalidRequest, "empty JSON-RPC line")]
     }
-    let buf = std.bytes.of_str(trimmed)
-    let view = buf.view_of()
-    if !is_valid_json_bytes(view) {
-        return [encode_error(0, false, .ParseError, "malformed RFC 8259 JSON or nesting depth > 64")]
-    }
-    let first = skip_json_ws(view, 0)
-    if first >= view.len() || view[first] != 123 {
-        return [encode_error(0, false, .InvalidRequest, "JSON-RPC 2.0 frame must be a JSON object")]
-    }
-    let root = std.json.Cursor.new(view)
-    // Ignore incoming JSON-RPC 2.0 response frames (`result` or `error` without `method`)
-    // BEFORE `parse_request_id`, so error responses with `"id": null` or string IDs never
-    // trigger an endless `-32600` ping-pong loop between peers.
-    if !has_top_level_key_named(view, "method") && (has_top_level_key_named(view, "result") || has_top_level_key_named(view, "error")) {
-        let ver_ok = try {
-            check_jsonrpc_2(root)?
-            true
-        } catch {
-            _ => false,
-        }
-        if ver_ok {
-            return []
-        }
-    }
-    let (id_val, has_id) = try { parse_request_id(root, view)? } catch {
-        AcpError.InvalidFrame { detail } => {
-            return [encode_error(0, false, .InvalidRequest, detail)]
-        }
-        e => {
-            return [encode_error(0, false, .ParseError, acp_error_detail(e))]
-        }
-    }
-    try { check_jsonrpc_2(root)? } catch {
-        e => {
-            return [encode_error(id_val, has_id, .InvalidRequest, acp_error_detail(e))]
-        }
-    }
-    let method_opt = try { root.opt_str("method")? } catch {
-        _ => return [encode_error(id_val, has_id, .InvalidRequest, "method field must be a string")]
-    }
-    let method = match method_opt {
-        .Some(m) => m,
-        .None => return [encode_error(id_val, has_id, .InvalidRequest, "missing required method field")],
-    }
-    let env = DecodedEnvelope { id: id_val, has_id, method }
-    if env.method == "initialize" {
-        if !env.has_id {
-            return []
-        }
-        let _params = try { parse_initialize_params(root)? } catch {
-            e => return [encode_error(env.id, true, .InvalidParams, acp_error_detail(e))]
-        }
-        return [
-            encode_initialize_result(
-                env.id,
-                InitializeResult {
-                    protocol_version: PROTOCOL_VERSION,
-                    agent_capabilities: AgentCapabilities {
-                        load_session: false,
-                        prompt_capabilities: PromptCapabilities {
-                            image: false,
-                            embedded_context: false,
-                        },
-                    },
-                    agent_info: PeerInfo {
-                        name: agent_name.clone(),
-                        version: agent_version.clone(),
-                    },
-                },
-            ),
-        ]
-    }
-    if env.method == "session/new" {
-        if !env.has_id {
-            return []
-        }
-        let _params = try { parse_new_session_params(root)? } catch {
-            e => return [encode_error(env.id, true, .InvalidParams, acp_error_detail(e))]
-        }
-        return [encode_new_session_result(env.id, "sess_blood_01")]
-    }
-    if env.method == "session/prompt" {
-        if !env.has_id {
-            return []
-        }
-        let params = try { parse_prompt_params(root)? } catch {
-            e => return [encode_error(env.id, true, .InvalidParams, acp_error_detail(e))]
-        }
-        let first_text = params.prompt[0].text.clone()
-        let reply = "echo(blood-acp): ${first_text}"
-        return [
-            encode_session_update(
-                SessionUpdateParams {
-                    session_id: params.session_id.clone(),
-                    kind: .AgentMessageChunk,
-                    text: reply,
-                },
-            ),
-            encode_prompt_result(env.id, "end_turn"),
-        ]
-    }
-    if env.method == "session/cancel" {
-        if env.has_id {
-            return [encode_error(env.id, true, .InvalidRequest, "session/cancel must be a notification without id")]
-        }
-        // JSON-RPC 2.0 forbids sending error responses to notifications.
+    let out = std.bytes.Bytes.with_capacity(256)
+    let scratch = std.bytes.Bytes.new()
+    let count = write_agent_reply_bytes(raw[start..end], agent_name, agent_version, mut out, mut scratch)
+    if count == 0 {
         return []
     }
-    if env.has_id {
-        return [encode_error(env.id, true, .MethodNotFound, "unsupported method: ${env.method}")]
+    if count == 1 {
+        return [out.into_str_lossy()]
     }
-    []
+    let view = out.view_of()
+    let nl = std.bytes.find_byte(view, 0, view.len(), '\n')
+    let f1 = std.text.from_utf8_lossy(view[0..nl + 1])
+    let f2 = std.text.from_utf8_lossy(view[nl + 1..view.len()])
+    [f1, f2]
 }
 
 fn handle_agent_chunk_lines(chunk: str, agent_name: str, agent_version: str) -> Vec<str> {
@@ -1804,47 +2636,44 @@ pub fn send_cancel(session_id: str) -> () needs { Transport } fails { AcpError }
     Transport.send(frame)?
 }
 
-fn emit_line_replies(line_bytes: [u8]) -> u64 needs { std.sys.Stdio } fails { AcpError } {
-    let line = try {
-        std.text.from_utf8_slice(line_bytes)?
-    } catch {
-        _ => {
-            let err = encode_error(0, false, .ParseError, "invalid UTF-8 on stdin")
-            try {
-                std.sys.Stdio.write_out(std.bytes.of_str(err).view_of())?
-            } catch {
-                e => fail .InvalidFrame { detail: "stdout error: $e" }
-            }
-            return 1
-        }
-    }
-    let trimmed = strip_bom_trim(line)
-    if trimmed.is_empty() {
+@inline
+fn append_stdio_line_reply(line_bytes: [u8], mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) -> u64 {
+    let (start, end) = trim_bom_ws_bytes(line_bytes)
+    if start >= end {
         return 0
     }
-    let replies = handle_agent_line(trimmed, "blood-acp-echo", "0.2.1")
-    if replies.len() == 1 {
-        try {
-            std.sys.Stdio.write_out(std.bytes.of_str(replies[0].clone()).view_of())?
-        } catch {
-            e => fail .InvalidFrame { detail: "stdout error: $e" }
-        }
-    } else if replies.len() > 1 {
-        let joined = std.text.join(replies, "")
-        try {
-            std.sys.Stdio.write_out(std.bytes.of_str(joined).view_of())?
-        } catch {
-            e => fail .InvalidFrame { detail: "stdout error: $e" }
-        }
-    }
+    let _ = write_agent_reply_bytes(line_bytes[start..end], "blood-acp-echo", "0.2.1", mut out, mut scratch)
     1
 }
 
+@inline
+fn flush_stdio_out(mut out: std.bytes.Bytes) -> () needs { std.sys.Stdio } fails { AcpError } {
+    if !out.is_empty() {
+        try {
+            std.sys.Stdio.write_out(out.view_of())?
+        } catch {
+            e => fail .InvalidFrame { detail: "stdout error: $e" }
+        }
+        out.clear()
+    }
+}
+
+fn emit_line_replies(line_bytes: [u8]) -> u64 needs { std.sys.Stdio } fails { AcpError } {
+    let out = std.bytes.Bytes.with_capacity(256)
+    let scratch = std.bytes.Bytes.new()
+    let handled = append_stdio_line_reply(line_bytes, mut out, mut scratch)
+    flush_stdio_out(mut out)?
+    handled
+}
+
 /// Run the echo agent incrementally over NDJSON lines read from `std.sys.Stdio`.
-/// Responds after each newline without waiting for EOF, with O(N) incremental scanning and a 1 MiB frame cap.
+/// Responds after each read batch without waiting for EOF, using a zero-copy fast path when `pending`
+/// is empty, reusable output/scratch buffers, O(N) cursor scanning, and a 1 MiB frame cap.
 pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } {
     let pending = std.bytes.Bytes.new()
-    let chunk = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.with_capacity(4096)
+    let out = std.bytes.Bytes.with_capacity(4096)
+    let scratch = std.bytes.Bytes.new()
     let handled: u64 = 0
     let scan_from: u64 = 0
     loop {
@@ -1859,50 +2688,140 @@ pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } 
                 if pending.len() > 1048576 {
                     fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
                 }
-                handled += emit_line_replies(pending.view_of())?
+                handled += append_stdio_line_reply(pending.view_of(), mut out, mut scratch)
                 pending.clear()
+                flush_stdio_out(mut out)?
             }
             break
         }
-        pending.push_bytes(chunk.view_of())
-        // Drain every complete newline-terminated frame immediately (linear scan_from cursor)
-        loop {
-            let view = pending.view_of()
-            let idx = scan_from
-            let found = false
-            while idx < view.len() {
-                if view[idx] == 10 {
-                    found = true
+        if pending.is_empty() {
+            let view = chunk.view_of()
+            let vlen = view.len()
+            let line_start: u64 = 0
+            loop {
+                let nl = std.bytes.find_byte(view, line_start, vlen, '\n')
+                if nl >= vlen {
                     break
                 }
-                idx += 1
+                if nl - line_start > 1048576 {
+                    flush_stdio_out(mut out)?
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch)
+                line_start = nl + 1
             }
-            if !found {
-                scan_from = view.len()
+            flush_stdio_out(mut out)?
+            if line_start < vlen {
+                let rem = vlen - line_start
+                if rem > 1048576 {
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                pending.push_bytes(view[line_start..vlen])
+                scan_from = rem
+            }
+        } else {
+            pending.push_bytes(chunk.view_of())
+            let view = pending.view_of()
+            let vlen = view.len()
+            let line_start: u64 = 0
+            let search_at = scan_from
+            loop {
+                let nl = std.bytes.find_byte(view, search_at, vlen, '\n')
+                if nl >= vlen {
+                    break
+                }
+                if nl - line_start > 1048576 {
+                    flush_stdio_out(mut out)?
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch)
+                line_start = nl + 1
+                search_at = line_start
+            }
+            flush_stdio_out(mut out)?
+            if line_start == vlen {
+                pending.clear()
+                scan_from = 0
+            } else if line_start > 0 {
+                let rem = vlen - line_start
+                if rem > 1048576 {
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                pending.consume(line_start)
+                scan_from = rem
+            } else {
+                scan_from = vlen
                 if scan_from > 1048576 {
                     fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
                 }
-                break
             }
-            if idx > 1048576 {
-                fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
-            }
-            let line_slice = pending.view_range(0, idx)
-            handled += emit_line_replies(line_slice)?
-            pending.consume(idx + 1)
-            scan_from = 0
         }
     }
     handled
 }
 
+/// Direct `[u8]` -> `Bytes` ACP v1 NDJSON dispatcher (used by WASM C-ABI and `blood bench`).
+/// Skips `str`, `Vec<str>`, `std.text.join`, and `std.bytes.of_str` intermediate allocations.
+pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
+    let len = input.len()
+    let scratch = std.bytes.Bytes.new()
+    let first_nl = std.bytes.find_byte(input, 0, len, '\n')
+    if first_nl < len {
+        let pos: u64 = 0
+        let nl = first_nl
+        loop {
+            let seg = input[pos..nl]
+            let (s, e) = trim_bom_ws_bytes(seg)
+            if s < e {
+                let _ = write_agent_reply_bytes(seg[s..e], "blood-acp-wasm", "0.2.1", mut out_buf, mut scratch)
+            }
+            pos = nl + 1
+            if pos >= len {
+                break
+            }
+            nl = std.bytes.find_byte(input, pos, len, '\n')
+            if nl >= len {
+                let tail = input[pos..len]
+                let (ts, te) = trim_bom_ws_bytes(tail)
+                if ts < te {
+                    let _ = write_agent_reply_bytes(tail[ts..te], "blood-acp-wasm", "0.2.1", mut out_buf, mut scratch)
+                }
+                break
+            }
+        }
+        return
+    }
+    let (start, end) = trim_bom_ws_bytes(input)
+    if start >= end {
+        write_error_bytes(0, false, .InvalidRequest, "empty JSON-RPC line", mut out_buf)
+        return
+    }
+    let _ = write_agent_reply_bytes(input[start..end], "blood-acp-wasm", "0.2.1", mut out_buf, mut scratch)
+}
+
 /// Pure Blood frame-dispatch entry returning concatenated NDJSON output (used by CLI & WASM).
 pub fn dispatch_ndjson(line: str) -> str {
-    let frames = handle_agent_chunk_lines(line, "blood-acp-wasm", "0.2.1")
-    if frames.is_empty() {
+    let raw: [u8] = line
+    let out = std.bytes.Bytes.with_capacity(256)
+    dispatch_ndjson_bytes(raw, mut out)
+    if out.is_empty() {
         return ""
     }
-    std.text.join(frames, "")
+    out.into_str_lossy()
+}
+
+/// Statistical microbenchmark for `blood bench`: full RFC 8259 validation + `session/prompt` dispatch.
+pub fn bench_dispatch_prompt(mut b: std.perf.Bencher) -> u64 {
+    let frame: [u8] = "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"sess_01\",\"prompt\":[{\"type\":\"text\",\"text\":\"ping from ACP bench\"}]}}\n"
+    b.set_bytes_per_iter(frame.len())
+    let out = std.bytes.Bytes.with_capacity(512)
+    let acc: u64 = 0
+    while b.step() {
+        out.clear()
+        dispatch_ndjson_bytes(frame, mut out)
+        acc = acc.wrapping_add(out.len())
+    }
+    acc
 }
 
 layer MockInitTransport: Transport {
@@ -2425,4 +3344,122 @@ test "AcpClient preserves carry on error, replies -32601 to numeric and string r
         let ok_turn = client_send_prompt(mut client, 5, "s1", "turn3")?
         assert ok_turn.stop_reason == "end_turn"
     }
+}
+
+test "escaped unicode method and params, u64::MAX vs overflow id, trailing prompt validation, invalid UTF-8 strings, and multi-line chunks" {
+    // 1. \uXXXX-escaped method, keys, sessionId, and prompt text (including surrogate pair & escaped control char)
+    let esc_prompt = "{\"\\u006asonrpc\":\"2.\\u0030\",\"\\u0069d\":18446744073709551615,\"\\u006dethod\":\"session\\/\\u0070rompt\",\"\\u0070arams\":{\"\\u0073essionId\":\"sess_\\u0041\\n1\",\"prompt\":[{\"type\":\"image\",\"data\":\"x\"},{\"\\u0074ype\":\"\\u0074ext\",\"text\":\"hi \\u0042 \\uD83D\\uDE80 \\\"q\\\" \\u0000\"}]}}"
+    let esc_out = handle_agent_line(esc_prompt, "blood-\"agent\"", "0.2.1")
+    assert esc_out.len() == 2
+    assert esc_out[0].contains("\"sessionId\":\"sess_A\\n1\"")
+    assert esc_out[0].contains("echo(blood-acp): hi B 🚀 \\\"q\\\" \\u0000")
+    assert esc_out[1].contains("\"id\":18446744073709551615")
+    assert esc_out[1].contains("\"stopReason\":\"end_turn\"")
+
+    // Dynamic agent_name/agent_version escaping in initialize
+    let esc_init = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}", "agent\"x", "0.2\\1")
+    assert esc_init.len() == 1
+    assert esc_init[0].contains("\"name\":\"agent\\\"x\"")
+    assert esc_init[0].contains("\"version\":\"0.2\\\\1\"")
+
+    // 2. u64::MAX + 1 overflow ID (18446744073709551616) and 25-digit ID -> -32600 with id:null (no trap!)
+    let ovf1 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":18446744073709551616,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.1")
+    assert ovf1.len() == 1
+    assert ovf1[0].contains("-32600")
+    assert ovf1[0].contains("\"id\":null")
+
+    let ovf2 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":9999999999999999999999999,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.1")
+    assert ovf2.len() == 1
+    assert ovf2[0].contains("-32600")
+    assert ovf2[0].contains("\"id\":null")
+
+    // Fractional, exponent, and -0 IDs -> -32600
+    let neg_zero = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":-0,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.1")
+    assert neg_zero[0].contains("-32600")
+    let frac_id = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1.0,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.1")
+    assert frac_id[0].contains("-32600")
+
+    // First-match duplicate key semantics: {"id":null,"id":1,...} -> -32600; {"method":null,"result":{}} -> -32600 (not ignored)
+    let dup_id = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":null,\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.1")
+    assert dup_id.len() == 1
+    assert dup_id[0].contains("-32600")
+    let null_method_res = handle_agent_line("{\"jsonrpc\":\"2.0\",\"method\":null,\"result\":{}}", "a", "0.2.1")
+    assert null_method_res.len() == 1
+    assert null_method_res[0].contains("-32600")
+
+    // 3. Malformed trailing prompt elements MUST be rejected with -32602 even after a valid first text block
+    let bad_trail1 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s1\",\"prompt\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"text\",\"text\":123}]}}", "a", "0.2.1")
+    assert bad_trail1.len() == 1
+    assert bad_trail1[0].contains("-32602")
+    assert bad_trail1[0].contains("\"id\":9")
+
+    let bad_trail2 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s1\",\"prompt\":[{\"type\":\"text\",\"text\":\"ok\"},42]}}", "a", "0.2.1")
+    assert bad_trail2.len() == 1
+    assert bad_trail2[0].contains("-32602")
+
+    let bad_trail3 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s1\",\"prompt\":[{\"type\":\"text\",\"text\":\"ok\"},{}]}}", "a", "0.2.1")
+    assert bad_trail3.len() == 1
+    assert bad_trail3[0].contains("-32602")
+
+    // 4. Invalid UTF-8 inside JSON strings (and outside strings) -> -32700 across both dispatch_ndjson_bytes and stdio
+    let bad_str_utf8 = std.bytes.Bytes.new()
+    bad_str_utf8.push_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"bad")
+    bad_str_utf8.push_byte(255)
+    bad_str_utf8.push_str("\"}}\n")
+    let out_utf8 = std.bytes.Bytes.new()
+    dispatch_ndjson_bytes(bad_str_utf8.view_of(), mut out_utf8)
+    let out_utf8_str = out_utf8.to_str()?
+    assert out_utf8_str.contains("-32700")
+    assert out_utf8_str.contains("\"id\":null")
+
+    // 5. Multi-line chunks (with blank lines, valid lines, invalid UTF-8 line, and trailing unterminated line)
+    let multi = std.bytes.Bytes.new()
+    multi.push_str("\n{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"session/new\",\"params\":{\"cwd\":\"/one\"}}\n")
+    multi.push_bytes(bad_str_utf8.view_of())
+    multi.push_str("   \n{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s22\",\"prompt\":[{\"type\":\"text\",\"text\":\"multi-ok\"}]}}")
+    let multi_out = std.bytes.Bytes.new()
+    dispatch_ndjson_bytes(multi.view_of(), mut multi_out)
+    let multi_txt = multi_out.to_str()?
+    assert multi_txt.contains("\"id\":21")
+    assert multi_txt.contains("-32700")
+    assert multi_txt.contains("echo(blood-acp): multi-ok")
+    assert multi_txt.contains("\"id\":22")
+
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(multi.view_of())
+        let served = run_stdio_echo_agent()?
+        assert served == 3
+        let captured = std.sys.Stdio.Capture.stdout_text()?
+        assert captured.contains("\"id\":21")
+        assert captured.contains("-32700")
+        assert captured.contains("\"id\":22")
+    }
+
+    // 6. Object-only 64-container nesting passes (-32601), 65-container object nesting fails (-32700)
+    let obj_open63 = ""
+    let obj_close63 = ""
+    let od: u64 = 0
+    while od < 63 {
+        obj_open63 = "${obj_open63}{\"k\":"
+        obj_close63 = "${obj_close63}}"
+        od += 1
+    }
+    let obj_ok64 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"x\",\"p\":${obj_open63}1${obj_close63}}", "a", "0.2.1")
+    assert obj_ok64[0].contains("-32601")
+    let obj_bad65 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"x\",\"p\":{\"k\":${obj_open63}1${obj_close63}}}", "a", "0.2.1")
+    assert obj_bad65[0].contains("-32700")
+
+    // 7. Steady-state hot-path dispatch allocates 0 heap blocks once output buffer is warmed
+    let warm_frame: [u8] = "{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"sess_01\",\"prompt\":[{\"type\":\"text\",\"text\":\"zero alloc check\"}]}}\n"
+    let warm_out = std.bytes.Bytes.with_capacity(512)
+    dispatch_ndjson_bytes(warm_frame, mut warm_out)
+    let a0 = std.perf.heap_allocs()
+    let k: u64 = 0
+    while k < 32 {
+        warm_out.clear()
+        dispatch_ndjson_bytes(warm_frame, mut warm_out)
+        k += 1
+    }
+    let a1 = std.perf.heap_allocs()
+    assert a1 == a0
 }

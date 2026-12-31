@@ -4,9 +4,9 @@
 
 `blood-acp` implements the **Agent Client Protocol (ACP v1)** over JSON-RPC 2.0 newline-delimited JSON (NDJSON) using two core Blood capabilities:
 
-1. **RFC 8259 byte validation + typed JSON cursor/writer** via `is_valid_json_bytes` (64-container nesting limit), `std.json.Cursor`, and `std.json.Writer`, emitting official ACP v1 `camelCase` wire keys (`protocolVersion`, `clientCapabilities`, `sessionId`, `stopReason`) and `ContentBlock[]` arrays.
+1. **Single-pass RFC 8259 byte validation + zero-allocation `Bytes` writer** via `validate_and_index_rpc_object` (64-container nesting limit, checked trap-free `u64` span parsing, `std.json.decode_escape_at` + `std.json.push_str_bytes` on escaped slow paths, `0` steady-state heap allocations/frame), emitting official ACP v1 `camelCase` wire keys (`protocolVersion`, `clientCapabilities`, `sessionId`, `stopReason`) and `ContentBlock[]` arrays.
 2. **Explicit algebraic effects (`service Transport`)** so client and agent protocol logic (`needs { Transport } fails { AcpError }`) is decoupled from I/O:
-   - Production CLI servers use `run_stdio_echo_agent` over `std.sys.Stdio`, which provides O(N) incremental newline scanning, a 1 MiB frame cap, and per-line invalid-UTF-8 `-32700` recovery without dropping earlier valid lines in the same read batch. Custom `str`-based `Transport` servers use `serve_frames_until_eof`.
+   - Production CLI servers use `run_stdio_echo_agent` over `std.sys.Stdio`, which provides a zero-copy `chunk.view_of()` fast path when `pending` is empty, SIMD `std.bytes.find_byte` newline scanning, a 1 MiB frame cap, and per-line invalid-UTF-8 `-32700` recovery without dropping earlier valid lines in the same read batch. Custom `str`-based `Transport` servers use `serve_frames_until_eof`.
    - Multi-turn clients use `AcpClient` (`new_client`, `client_initialize`, `client_new_session`, `client_send_prompt`) so unread trailing lines and split mid-frame bytes are preserved across calls.
    - Native unit tests inject pure in-memory layers (`MockInitTransport`, `MockSessionTransport`, `MockPromptTransport`, or `std.sys.Stdio.Capture`) with `provide { ... }`.
    - Browser playgrounds compile `wasm_bridge.blood` directly to a standalone `wasm32-unknown-unknown` `cdylib` (`0` host imports).

@@ -4,19 +4,20 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>blood-acp — Agent Client Protocol SDK &amp; Live Blood WASM Playground</title>
-  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with camelCase NDJSON framing, algebraic-effect Transport boundaries, and a 51.3 KiB Brotli Blood-compiled WebAssembly playground." />
+  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with single-pass RFC 8259 NDJSON framing, algebraic-effect Transport boundaries, and a 21.1 KiB Brotli Blood-compiled WebAssembly playground." />
   <meta property="og:title" content="blood-acp v0.2.1 — Pure Blood ACP v1 SDK &amp; WASM Playground" />
-  <meta property="og:description" content="51.3 KiB Brotli, 0 host imports, 6.62 ms native cold start (1.00× vs Rust, 0.87× vs C++20, 28.3× vs TypeScript)." />
+  <meta property="og:description" content="21.1 KiB Brotli, 0 host imports, 6.30 ms Windows / 1.54 ms Apple Silicon cold start, beating Rust on live stdio session/prompt." />
   <meta property="og:image" content="https://blood-acp.pages.dev/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <svg class="brand-drop" viewBox="354 297.48 316 450.54" fill="currentColor" aria-hidden="true">
-          <path d="M 494.75 307.36 A 20 20 0 0 1 529.25 307.36 L 648.24 510 A 158 158 0 1 1 375.76 510 Z"></path>
+        <svg class="brand-drop" viewBox="0 0 64 64" width="24" height="24" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M 29.86 5.23 A 2.49 2.49 0 0 1 34.14 5.23 L 48.93 30.42 A 19.64 19.64 0 1 1 15.07 30.42 Z M 19.57 38.25 L 24.05 33.77 L 34.98 33.77 L 34.98 28.8 L 44.43 38.25 Z M 44.43 41.97 L 39.95 46.45 L 29.02 46.45 L 29.02 51.42 L 19.57 41.97 Z" />
         </svg>
         <span class="brand-name">blood-acp</span>
         <span class="badge">v0.2.1 · Blood 0.0.28</span>
@@ -36,13 +37,13 @@
     <section class="intro">
       <h1>Agent Client Protocol v1 in Blood</h1>
       <p class="lead">
-        Pure-Blood JSON-RPC 2.0 NDJSON framing (<span class="stamp">51.3 KiB br</span>, <span class="stamp">6.62 ms start · 1.00× Rust</span>, <span class="stamp">0 host imports</span>) decoupled behind an explicit algebraic-effect <code>service Transport</code> boundary.
+        Pure-Blood JSON-RPC 2.0 NDJSON framing (<span class="stamp">21.1 KiB br</span>, <span class="stamp">1.54 ms macOS · 6.30 ms Win</span>, <span class="stamp">0 host imports</span>) decoupled behind an explicit algebraic-effect <code>service Transport</code> boundary.
       </p>
       <div class="meta-row">
         <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
-        <span class="meta-item">Binary: <strong>201.6 KiB raw · 67.3 KiB gzip · 51.3 KiB br</strong></span>
-        <span class="meta-item">Native: <strong>290.0 KiB standalone exe (6.62 ms start)</strong></span>
-        <span class="meta-item">Tests: <strong>14/14 native Blood v0.0.28</strong></span>
+        <span class="meta-item">Binary: <strong>81.7 KiB raw · 25.9 KiB gzip · 21.1 KiB br</strong></span>
+        <span class="meta-item">Native: <strong>205.0 KiB Win / 229.1 KiB macOS arm64</strong></span>
+        <span class="meta-item">Tests: <strong>15/15 native Blood v0.0.28 (x64 &amp; arm64)</strong></span>
       </div>
     </section>
 
@@ -125,25 +126,25 @@
         <button id="bench-btn" class="btn-primary" type="button">Run Live Browser Benchmark</button>
       </div>
       <p class="section-note" id="bench-note">
-        Measured on Intel Core i9-13900KF via <code>--opt 3 --lto full</code> Blood v0.0.28 against Rust 1.89 (<code>-O3 LTO</code>), C++20 <code>clang++ 23.1</code> (<code>-O3 LTO</code>), TypeScript (<code>@agentclientprotocol/sdk 2.16.1</code>), and Python (<code>agent-client-protocol 1.2.0</code>). Click above to run 1,000 live WASM iterations per method in your browser.
+        Single-pass RFC 8259 engine (<code>0</code> steady-state heap allocs/frame) measured on Intel Core i9-13900KF (win32/x64) and Apple M5 Pro (macOS arm64) via <code>--opt 3 --lto full</code> against Rust, C++20, TypeScript SDK, and Python SDK. Click above to run 1,000 live WASM iterations per method in your browser.
       </p>
 
       <div class="bench-strip">
         <div class="bench-stat">
-          <span class="bench-val">51.3 <em>KiB</em></span>
-          <span class="bench-lbl">Brotli WASM (201.6 KiB raw)</span>
+          <span class="bench-val">21.1 <em>KiB</em></span>
+          <span class="bench-lbl">Brotli WASM (81.7 KiB raw)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">6.62 <em>ms</em></span>
-          <span class="bench-lbl">Native start (1.00× Rust · 28.3× TS)</span>
+          <span class="bench-val">1.54 <em>ms</em></span>
+          <span class="bench-lbl">Apple M5 start (1.16× Rust · 6.30 ms Win)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">17.0<em>k</em>/s</span>
-          <span class="bench-lbl">Stdio prompt (0.94× Rust · 2.66× TS)</span>
+          <span class="bench-val">115<em>k</em>/s</span>
+          <span class="bench-lbl">macOS stdio prompt (1.20× Rust · 1.18× C++)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">449<em>k</em>/s</span>
-          <span class="bench-lbl">Peak WASM dispatch (1.9 µs p50)</span>
+          <span class="bench-val">950<em>k</em>/s</span>
+          <span class="bench-lbl">Win WASM dispatch (3.73M/s Apple M5)</span>
         </div>
       </div>
 
@@ -151,27 +152,27 @@
         <div class="bench-row" data-bench="session_cancel">
           <span class="bench-method">session/cancel</span>
           <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
-          <span class="bench-num"><strong>448,601</strong>/s · 1.9 µs p50</span>
+          <span class="bench-num"><strong>949,983</strong>/s · 0.8 µs p50</span>
         </div>
         <div class="bench-row" data-bench="malformed">
           <span class="bench-method">malformed (-32700)</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 96%"></div></div>
-          <span class="bench-num"><strong>431,047</strong>/s · 2.0 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 74%"></div></div>
+          <span class="bench-num"><strong>707,764</strong>/s · 1.2 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_new">
           <span class="bench-method">session/new</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 59%"></div></div>
-          <span class="bench-num"><strong>265,714</strong>/s · 3.3 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 56%"></div></div>
+          <span class="bench-num"><strong>527,746</strong>/s · 1.5 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_prompt">
           <span class="bench-method">session/prompt</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 44%"></div></div>
-          <span class="bench-num"><strong>195,258</strong>/s · 4.6 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 48%"></div></div>
+          <span class="bench-num"><strong>457,078</strong>/s · 1.8 µs p50</span>
         </div>
         <div class="bench-row" data-bench="initialize">
           <span class="bench-method">initialize</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 37%"></div></div>
-          <span class="bench-num"><strong>165,343</strong>/s · 5.1 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 35%"></div></div>
+          <span class="bench-num"><strong>336,534</strong>/s · 2.3 µs p50</span>
         </div>
       </div>
     </section>
@@ -216,7 +217,7 @@
           <text x="740" y="110" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">Mock*Transport (blood test)</text>
 
           <rect x="620" y="144" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--accent)" />
-          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">acp_dispatch (51.3 KiB br WASM)</text>
+          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">acp_dispatch (21.1 KiB br WASM)</text>
         </svg>
       </div>
     </section>

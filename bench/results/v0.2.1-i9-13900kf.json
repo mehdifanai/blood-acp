@@ -1,71 +1,80 @@
 {
   "schema": "blood_acp.bench_summary.v1",
   "version": "0.2.1",
-  "note": "Curated 5-language benchmark summary combining outputs from node bench/compare_sdks.mjs and node bench/bench_wasm.mjs docs/blood_acp.wasm 10000",
-  "captured_at": "2026-12-31T04:26:55Z",
+  "note": "Unified 5-language benchmark summary combining outputs from blood bench, node bench/compare_sdks.mjs (all 5 peers in one run), and node bench/bench_wasm.mjs docs/blood_acp.wasm 10000",
+  "captured_at": "2026-12-31T05:19:47Z",
   "host": {
     "cpu": "13th Gen Intel(R) Core(TM) i9-13900KF",
     "os": "win32/x64",
     "tier": "local-workstation"
   },
   "compilers_and_runtimes": {
-    "blood": "blood 0.0.28 (#905363dd, store vintage #b6a0044a) --release --opt 3 --lto full (0 unsafe, RFC 8259 byte validation + std.json + algebraic effects)",
+    "blood": "blood 0.0.28 (#905363dd, store vintage #b6a0044a) --release --opt 3 --lto full (0 unsafe, single-pass RFC 8259 byte validator + direct Bytes writer + algebraic effects)",
     "rust": "rustc 1.89.0 (29483883e) -C opt-level=3 -C lto=fat -C codegen-units=1 -C strip=symbols (stdlib key-value scanner)",
     "cpp20": "clang++ 23.1.7 (x86_64-pc-windows-msvc) -std=c++20 -O3 -flto -fuse-ld=lld (stdlib key-value scanner, _O_BINARY)",
     "typescript": "Node.js v24.24.0 + @agentclientprotocol/sdk 2.16.1 (Zod v4 + Web Streams)",
     "python": "Python 3.15 + agent-client-protocol 1.2.0 (Pydantic v2 + asyncio)"
   },
-  "convention": "> 1.00x = Blood faster, < 1.00x = Blood slower (latency: rival_p50 / blood_p50; throughput: blood_fps / rival_fps)",
+  "convention": "> 1.00x = Blood faster, < 1.00x = Blood slower (cold start: rival_p50 / blood_p50; stdio throughput: blood_fps / rival_fps)",
   "artifacts": {
-    "blood_wasm_brotli_bytes": 52498,
-    "blood_wasm_gzip_bytes": 68927,
-    "blood_wasm_raw_bytes": 206419,
-    "blood_native_exe_bytes": 296960,
+    "blood_wasm_brotli_bytes": 21569,
+    "blood_wasm_gzip_bytes": 26569,
+    "blood_wasm_raw_bytes": 83643,
+    "blood_wasm_host_imports": 0,
+    "blood_native_exe_bytes": 209920,
     "rust_stdlib_exe_bytes": 133120,
     "cpp20_stdlib_exe_bytes": 169984,
     "typescript_node_modules_bytes": 11824073,
     "python_site_packages_bytes": 25898733
   },
+  "blood_bench_in_process": {
+    "name": "blood_acp.bench_dispatch_prompt",
+    "flags": "-O3",
+    "median_ns_per_iter": 219.3,
+    "p95_ns_per_iter": 224.3,
+    "mb_per_sec": 643.0,
+    "steady_state_heap_allocs_per_frame": 0
+  },
   "cold_start_to_first_initialize_15_runs": [
-    { "target": "blood-acp (WASM in-process)", "p50_ms": 0.54, "mean_ms": 0.60, "min_ms": 0.48, "max_ms": 1.22, "note": "compile + instantiate + first initialize dispatch in running Node v24.24.0 (no OS process spawn)" },
-    { "target": "C++20 clang++ 23.1 (-O3 LTO)", "p50_ms": 5.78, "mean_ms": 5.85, "min_ms": 5.38, "max_ms": 6.51, "blood_ratio": 0.87 },
-    { "target": "blood-acp (Native 0.2.1)", "p50_ms": 6.62, "mean_ms": 6.59, "min_ms": 5.80, "max_ms": 7.23, "blood_ratio": 1.00 },
-    { "target": "Rust 1.89 stdlib (-O3 LTO)", "p50_ms": 6.65, "mean_ms": 6.70, "min_ms": 6.15, "max_ms": 7.30, "blood_ratio": 1.00 },
-    { "target": "TypeScript @agentclientprotocol/sdk 2.16.1", "p50_ms": 187.37, "mean_ms": 187.31, "min_ms": 182.75, "max_ms": 191.17, "blood_ratio": 28.30 },
-    { "target": "Python agent-client-protocol 1.2.0", "p50_ms": 1039.47, "mean_ms": 1038.60, "min_ms": 1026.57, "max_ms": 1050.22, "blood_ratio": 157.02 }
+    { "target": "blood-acp (WASM in-process)", "p50_ms": 0.32, "mean_ms": 0.39, "min_ms": 0.26, "max_ms": 1.11, "note": "compile + instantiate + first initialize dispatch in running Node v24.24.0 (no OS process spawn)" },
+    { "target": "C++20 clang++ 23.1 (-O3 LTO)", "p50_ms": 5.64, "mean_ms": 5.66, "min_ms": 5.23, "max_ms": 6.33, "blood_ratio": 0.90 },
+    { "target": "Rust 1.89 stdlib (-O3 LTO)", "p50_ms": 6.29, "mean_ms": 6.25, "min_ms": 5.79, "max_ms": 7.03, "blood_ratio": 1.00 },
+    { "target": "blood-acp (Native 0.2.1)", "p50_ms": 6.30, "mean_ms": 6.22, "min_ms": 5.66, "max_ms": 6.87, "blood_ratio": 1.00 },
+    { "target": "TypeScript @agentclientprotocol/sdk 2.16.1", "p50_ms": 180.98, "mean_ms": 182.63, "min_ms": 175.98, "max_ms": 190.25, "blood_ratio": 28.73 },
+    { "target": "Python agent-client-protocol 1.2.0", "p50_ms": 968.75, "mean_ms": 965.28, "min_ms": 929.63, "max_ms": 1002.06, "blood_ratio": 153.77 }
   ],
   "stdio_rtt_1000_frames": [
     {
       "target": "C++20 clang++ 23.1 (-O3 LTO, stdlib key-value scanner)",
-      "session_new": { "frames_per_sec": 20024, "p50_us": 45.8, "p95_us": 73.1, "blood_ratio": 0.80 },
-      "session_prompt": { "frames_per_sec": 20571, "p50_us": 42.2, "p95_us": 74.3, "blood_ratio": 0.83 }
+      "session_new": { "frames_per_sec": 21131, "p50_us": 42.2, "p95_us": 66.3, "blood_ratio": 0.93 },
+      "session_prompt": { "frames_per_sec": 20339, "p50_us": 45.0, "p95_us": 70.1, "blood_ratio": 0.95 }
+    },
+    {
+      "target": "blood-acp (Native 0.2.1, single-pass RFC 8259 + Bytes writer + algebraic effects)",
+      "session_new": { "frames_per_sec": 19553, "p50_us": 47.6, "p95_us": 84.7, "blood_ratio": 1.00 },
+      "session_prompt": { "frames_per_sec": 19329, "p50_us": 47.1, "p95_us": 76.2, "blood_ratio": 1.00 }
     },
     {
       "target": "Rust 1.89 stdlib (-O3 LTO, stdlib key-value scanner)",
-      "session_new": { "frames_per_sec": 20167, "p50_us": 45.1, "p95_us": 65.1, "blood_ratio": 0.79 },
-      "session_prompt": { "frames_per_sec": 18179, "p50_us": 47.6, "p95_us": 82.0, "blood_ratio": 0.94 }
-    },
-    {
-      "target": "blood-acp (Native 0.2.1, RFC 8259 + std.json + algebraic effects)",
-      "session_new": { "frames_per_sec": 15997, "p50_us": 54.2, "p95_us": 100.6, "blood_ratio": 1.00 },
-      "session_prompt": { "frames_per_sec": 17036, "p50_us": 51.1, "p95_us": 84.1, "blood_ratio": 1.00 }
+      "session_new": { "frames_per_sec": 21183, "p50_us": 43.7, "p95_us": 61.7, "blood_ratio": 0.92 },
+      "session_prompt": { "frames_per_sec": 19037, "p50_us": 46.8, "p95_us": 76.7, "blood_ratio": 1.02 }
     },
     {
       "target": "TypeScript @agentclientprotocol/sdk 2.16.1",
-      "session_new": { "frames_per_sec": 6605, "p50_us": 131.6, "p95_us": 240.6, "blood_ratio": 2.42 },
-      "session_prompt": { "frames_per_sec": 6394, "p50_us": 142.7, "p95_us": 230.2, "blood_ratio": 2.66 }
+      "session_new": { "frames_per_sec": 6772, "p50_us": 121.8, "p95_us": 261.5, "blood_ratio": 2.89 },
+      "session_prompt": { "frames_per_sec": 7287, "p50_us": 128.2, "p95_us": 199.3, "blood_ratio": 2.65 }
     },
     {
       "target": "Python agent-client-protocol 1.2.0",
-      "session_new": { "frames_per_sec": 1445, "p50_us": 677.2, "p95_us": 852.3, "blood_ratio": 11.07 },
-      "session_prompt": { "frames_per_sec": 1256, "p50_us": 772.1, "p95_us": 981.2, "blood_ratio": 13.56 }
+      "session_new": { "frames_per_sec": 1445, "p50_us": 651.5, "p95_us": 1113.4, "blood_ratio": 13.53 },
+      "session_prompt": { "frames_per_sec": 1226, "p50_us": 751.2, "p95_us": 1341.1, "blood_ratio": 15.77 }
     }
   ],
   "wasm_in_process_10000_frames": {
-    "session/cancel": { "frames_per_sec": 448601, "p50_us": 1.9, "p95_us": 2.1 },
-    "malformed": { "frames_per_sec": 431047, "p50_us": 2.0, "p95_us": 2.3 },
-    "session/new": { "frames_per_sec": 265714, "p50_us": 3.3, "p95_us": 3.8 },
-    "session/prompt": { "frames_per_sec": 195258, "p50_us": 4.6, "p95_us": 5.4 },
-    "initialize": { "frames_per_sec": 165343, "p50_us": 5.1, "p95_us": 7.0 }
+    "session/cancel": { "frames_per_sec": 949983, "p50_us": 0.8, "p95_us": 1.0 },
+    "malformed": { "frames_per_sec": 707764, "p50_us": 1.2, "p95_us": 1.4 },
+    "session/new": { "frames_per_sec": 527746, "p50_us": 1.5, "p95_us": 1.7 },
+    "session/prompt": { "frames_per_sec": 457078, "p50_us": 1.8, "p95_us": 2.1 },
+    "initialize": { "frames_per_sec": 336534, "p50_us": 2.3, "p95_us": 3.5 }
   }
 }
