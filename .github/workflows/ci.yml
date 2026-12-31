@@ -46,6 +46,11 @@ jobs:
           blood test
           blood build --release --opt 3 --lto full -o bench/echo_agent_blood examples/echo_agent.blood
           test -x bench/echo_agent_blood
+      - name: Run 57-frame RFC 8259 + ACP v1 conformance gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          node bench/conformance.mjs --peer blood=./bench/echo_agent_blood
       - name: Smoke-test native NDJSON stdio echo agent
         shell: bash
         run: |

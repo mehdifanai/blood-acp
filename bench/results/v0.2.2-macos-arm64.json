@@ -1,0 +1,467 @@
+{
+  "schema": "blood_acp.bench_summary.v2",
+  "version": "0.2.2",
+  "captured_at": "2026-12-31T07:20:18.899Z",
+  "host": {
+    "os": "darwin/arm64",
+    "platform": "macOS arm64"
+  },
+  "compilers_and_runtimes": {
+    "blood": "blood 0.0.28",
+    "rustc": "rustc 1.101.0",
+    "cargo": "cargo 1.101.0",
+    "rust_serde_json": "serde_json 1.0.158 / serde 1.0.230",
+    "clangxx": "Apple clang version 21.0.0",
+    "node": "Node.js v26 (darwin/arm64)"
+  },
+  "convention": "> 1.00x = blood-acp faster, < 1.00x = peer faster (cold start: peer_p50 / blood_p50; throughput: blood_fps / peer_fps)",
+  "conformance": {
+    "blood": "57/57",
+    "rust": "57/57",
+    "rust-serde-json": "57/57",
+    "cpp20": "57/57"
+  },
+  "artifacts": {
+    "blood_wasm_brotli_bytes": 23659,
+    "blood_wasm_gzip_bytes": 28870,
+    "blood_wasm_raw_bytes": 82496,
+    "blood_wasm_host_imports": 0,
+    "blood_native_macho_bytes": 234605,
+    "rust_stdlib_macho_bytes": 319088,
+    "rust_serde_macho_bytes": 352432,
+    "cpp20_stdlib_macho_bytes": 55152
+  },
+  "binary_sizes_bytes": {
+    "blood-acp (Native 0.2.2, Blood 0.0.28)": 234605,
+    "Rust 1.101.0 stdlib (-O3 LTO)": 319088,
+    "Rust serde_json (-O3 LTO)": 352432,
+    "C++20 Apple clang 21.0.0 (-O3 LTO)": 55152
+  },
+  "blood_bench_in_process": {
+    "name": "blood_acp.bench_dispatch_prompt",
+    "flags": "-O3",
+    "median_ns_per_iter": 91.51,
+    "p95_ns_per_iter": 97.56,
+    "mb_per_sec": 1540.8,
+    "peak_rss_mib": 2.0,
+    "steady_state_heap_allocs_per_frame": 0
+  },
+  "cold_start_to_first_initialize_15_runs": [
+    {
+      "target": "blood-acp (WASM in-process)",
+      "runs": 15,
+      "p50_ms": 0.14,
+      "p95_ms": 0.23,
+      "mean_ms": 0.15,
+      "min_ms": 0.13,
+      "max_ms": 0.23,
+      "note": "compile + instantiate + first initialize dispatch in running Node v26.15.1 (no OS process spawn)"
+    },
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "runs": 15,
+      "p50_ms": 2.07,
+      "p95_ms": 4.23,
+      "mean_ms": 2.47,
+      "min_ms": 1.49,
+      "max_ms": 4.23,
+      "binary_bytes": 234605,
+      "blood_ratio": 1
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.63,
+      "p95_ms": 1.8,
+      "mean_ms": 1.65,
+      "min_ms": 1.49,
+      "max_ms": 1.8,
+      "binary_bytes": 319088,
+      "blood_ratio": 0.79
+    },
+    {
+      "target": "Rust serde_json (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.75,
+      "p95_ms": 2.13,
+      "mean_ms": 1.76,
+      "min_ms": 1.48,
+      "max_ms": 2.13,
+      "binary_bytes": 352432,
+      "blood_ratio": 0.85
+    },
+    {
+      "target": "C++20 Apple clang 21.0.0 (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.44,
+      "p95_ms": 1.76,
+      "mean_ms": 1.46,
+      "min_ms": 1.23,
+      "max_ms": 1.76,
+      "binary_bytes": 55152,
+      "blood_ratio": 0.7
+    }
+  ],
+  "cold_start": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "runs": 15,
+      "p50_ms": 2.07,
+      "p95_ms": 4.23,
+      "mean_ms": 2.47,
+      "min_ms": 1.49,
+      "max_ms": 4.23,
+      "binary_bytes": 234605,
+      "blood_ratio": 1
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.63,
+      "p95_ms": 1.8,
+      "mean_ms": 1.65,
+      "min_ms": 1.49,
+      "max_ms": 1.8,
+      "binary_bytes": 319088,
+      "blood_ratio": 0.79
+    },
+    {
+      "target": "Rust serde_json (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.75,
+      "p95_ms": 2.13,
+      "mean_ms": 1.76,
+      "min_ms": 1.48,
+      "max_ms": 2.13,
+      "binary_bytes": 352432,
+      "blood_ratio": 0.85
+    },
+    {
+      "target": "C++20 Apple clang 21.0.0 (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.44,
+      "p95_ms": 1.76,
+      "mean_ms": 1.46,
+      "min_ms": 1.23,
+      "max_ms": 1.76,
+      "binary_bytes": 55152,
+      "blood_ratio": 0.7
+    }
+  ],
+  "stdio_pipelined_10000_frames": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 19.6,
+        "frames_per_sec": 510226,
+        "us_per_frame": 1.96,
+        "p50_us": 114.5,
+        "p95_us": 180.9,
+        "blood_ratio": 1
+      }
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 17.5,
+        "frames_per_sec": 571544,
+        "us_per_frame": 1.75,
+        "p50_us": 100.6,
+        "p95_us": 138,
+        "blood_ratio": 0.89
+      }
+    },
+    {
+      "target": "Rust serde_json (-O3 LTO)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 15.68,
+        "frames_per_sec": 637569,
+        "us_per_frame": 1.57,
+        "p50_us": 93,
+        "p95_us": 123.2,
+        "blood_ratio": 0.8
+      }
+    },
+    {
+      "target": "C++20 Apple clang 21.0.0 (-O3 LTO)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 15.22,
+        "frames_per_sec": 657237,
+        "us_per_frame": 1.52,
+        "p50_us": 91.4,
+        "p95_us": 111.8,
+        "blood_ratio": 0.78
+      }
+    }
+  ],
+  "stdio_rtt_1000_frames": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 107625,
+        "us_per_frame": 9.3,
+        "p50_us": 9,
+        "p95_us": 15,
+        "blood_ratio": 1
+      },
+      "session_prompt": {
+        "frames_per_sec": 114630,
+        "us_per_frame": 8.7,
+        "p50_us": 6.8,
+        "p95_us": 13.9,
+        "blood_ratio": 1
+      }
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 120700,
+        "us_per_frame": 8.3,
+        "p50_us": 8.3,
+        "p95_us": 12.1,
+        "blood_ratio": 0.89
+      },
+      "session_prompt": {
+        "frames_per_sec": 105954,
+        "us_per_frame": 9.4,
+        "p50_us": 9.6,
+        "p95_us": 13.1,
+        "blood_ratio": 1.08
+      }
+    },
+    {
+      "target": "Rust serde_json (-O3 LTO)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 106113,
+        "us_per_frame": 9.4,
+        "p50_us": 9.2,
+        "p95_us": 12.3,
+        "blood_ratio": 1.01
+      },
+      "session_prompt": {
+        "frames_per_sec": 98789,
+        "us_per_frame": 10.1,
+        "p50_us": 9.5,
+        "p95_us": 13,
+        "blood_ratio": 1.16
+      }
+    },
+    {
+      "target": "C++20 Apple clang 21.0.0 (-O3 LTO)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 123447,
+        "us_per_frame": 8.1,
+        "p50_us": 7,
+        "p95_us": 12.5,
+        "blood_ratio": 0.87
+      },
+      "session_prompt": {
+        "frames_per_sec": 113503,
+        "us_per_frame": 8.8,
+        "p50_us": 9,
+        "p95_us": 12.7,
+        "blood_ratio": 1.01
+      }
+    }
+  ],
+  "wasm_in_process_10000_frames": {
+    "compile_ms": 0.11,
+    "instantiate_ms": 0.03,
+    "session/cancel": {
+      "iterations": 10000,
+      "input_bytes": 76,
+      "output_bytes": 0,
+      "total_ms": 5.03,
+      "frames_per_sec": 1989571,
+      "p50_us": 0.33,
+      "p95_us": 0.54
+    },
+    "malformed": {
+      "iterations": 10000,
+      "input_bytes": 19,
+      "output_bytes": 150,
+      "total_ms": 3.38,
+      "frames_per_sec": 2958871,
+      "p50_us": 0.25,
+      "p95_us": 0.33
+    },
+    "session/new": {
+      "iterations": 10000,
+      "input_bytes": 98,
+      "output_bytes": 64,
+      "total_ms": 3.96,
+      "frames_per_sec": 2525625,
+      "p50_us": 0.33,
+      "p95_us": 0.42
+    },
+    "session/prompt": {
+      "iterations": 10000,
+      "input_bytes": 139,
+      "output_bytes": 258,
+      "total_ms": 4.63,
+      "frames_per_sec": 2157808,
+      "p50_us": 0.38,
+      "p95_us": 0.5
+    },
+    "initialize": {
+      "iterations": 10000,
+      "input_bytes": 211,
+      "output_bytes": 215,
+      "total_ms": 5.08,
+      "frames_per_sec": 1970087,
+      "p50_us": 0.46,
+      "p95_us": 0.54
+    }
+  },
+  "unthrottled_pipe_50000_frames_5_trials": {
+    "blood": {
+      "frames": 50000,
+      "output_lines": 100000,
+      "output_bytes": 13427788,
+      "runs_ms": [
+        15.37,
+        15.19,
+        14.64,
+        17.23,
+        14.24
+      ],
+      "median_ms": 15.19,
+      "frames_per_sec": 3291639,
+      "blood_ratio": 1
+    },
+    "cpp20": {
+      "frames": 50000,
+      "output_lines": 100000,
+      "output_bytes": 13227788,
+      "runs_ms": [
+        13.49,
+        14.87,
+        12.82,
+        13.03,
+        14.78
+      ],
+      "median_ms": 13.49,
+      "frames_per_sec": 3706449,
+      "blood_ratio": 0.89
+    },
+    "rust_stdlib": {
+      "frames": 50000,
+      "output_lines": 100000,
+      "output_bytes": 13177788,
+      "runs_ms": [
+        12.75,
+        14.27,
+        12.55,
+        14.85,
+        13.03
+      ],
+      "median_ms": 13.03,
+      "frames_per_sec": 3837299,
+      "blood_ratio": 0.86
+    },
+    "rust_serde_json": {
+      "frames": 50000,
+      "output_lines": 100000,
+      "output_bytes": 12877788,
+      "runs_ms": [
+        29.47,
+        33.82,
+        33.45,
+        29.45,
+        31.46
+      ],
+      "median_ms": 31.46,
+      "frames_per_sec": 1589320,
+      "blood_ratio": 2.07
+    }
+  },
+  "wasm_standalone_10000_frames": {
+    "wasm_file": "blood_acp.wasm",
+    "raw_bytes": 82496,
+    "raw_kib": 80.6,
+    "gzip_bytes": 28870,
+    "gzip_kib": 28.2,
+    "brotli_bytes": 23659,
+    "brotli_kib": 23.1,
+    "host_imports": 0,
+    "compile_ms": 0.51,
+    "instantiate_ms": 0.1,
+    "cold_start_to_first_initialize_15_runs": {
+      "runs": 15,
+      "p50_ms": 0.14,
+      "mean_ms": 0.15,
+      "min_ms": 0.11,
+      "max_ms": 0.35
+    },
+    "runtime": "Node v26.15.1 (darwin/arm64)",
+    "benchmarks": {
+      "initialize": {
+        "iterations": 10000,
+        "input_bytes": 217,
+        "output_bytes": 215,
+        "total_ms": 7.51,
+        "frames_per_sec": 1331706,
+        "mean_us": 0.75,
+        "p50_us": 0.54,
+        "p95_us": 0.96,
+        "p99_us": 1.25
+      },
+      "session/new": {
+        "iterations": 10000,
+        "input_bytes": 98,
+        "output_bytes": 64,
+        "total_ms": 4.25,
+        "frames_per_sec": 2354603,
+        "mean_us": 0.42,
+        "p50_us": 0.33,
+        "p95_us": 0.46,
+        "p99_us": 0.62
+      },
+      "session/prompt": {
+        "iterations": 10000,
+        "input_bytes": 146,
+        "output_bytes": 265,
+        "total_ms": 4.38,
+        "frames_per_sec": 2281759,
+        "mean_us": 0.44,
+        "p50_us": 0.38,
+        "p95_us": 0.5,
+        "p99_us": 0.62
+      },
+      "session/cancel": {
+        "iterations": 10000,
+        "input_bytes": 82,
+        "output_bytes": 0,
+        "total_ms": 2.88,
+        "frames_per_sec": 3476900,
+        "mean_us": 0.29,
+        "p50_us": 0.25,
+        "p95_us": 0.33,
+        "p99_us": 0.46
+      },
+      "malformed": {
+        "iterations": 10000,
+        "input_bytes": 19,
+        "output_bytes": 150,
+        "total_ms": 2.78,
+        "frames_per_sec": 3602143,
+        "mean_us": 0.28,
+        "p50_us": 0.21,
+        "p95_us": 0.25,
+        "p99_us": 0.33
+      }
+    }
+  }
+}

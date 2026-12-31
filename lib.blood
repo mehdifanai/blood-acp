@@ -1,6 +1,7 @@
 namespace blood_acp
 
 pub const PROTOCOL_VERSION: u64 = 1
+pub const SERVER_VERSION: str = "0.2.2"
 
 @derive(Copy, Show)
 pub enum RpcErrorCode {
@@ -464,6 +465,21 @@ fn scan_json_str_span_slow(b: [u8], start: u64, first_stop: u64) -> (bool, u64, 
                 if !is_hex_digit(b[i + 1]) || !is_hex_digit(b[i + 2]) || !is_hex_digit(b[i + 3]) || !is_hex_digit(b[i + 4]) {
                     return (false, i, true)
                 }
+                if (b[i + 1] | 32) == 100 && b[i + 2] >= 56 {
+                    // UTF-16 surrogate escape \uD800..\uDFFF: reject lone low, require valid low after high.
+                    if (b[i + 2] | 32) >= 99 {
+                        return (false, i, true)
+                    }
+                    if i + 10 >= n || b[i + 5] != 92 || b[i + 6] != 117 {
+                        return (false, i, true)
+                    }
+                    let lo2 = b[i + 8] | 32
+                    if (b[i + 7] | 32) != 100 || lo2 < 99 || lo2 > 102 || !is_hex_digit(b[i + 9]) || !is_hex_digit(b[i + 10]) {
+                        return (false, i, true)
+                    }
+                    i = std.json.stop_at(b, i + 11)
+                    continue
+                }
                 i = std.json.stop_at(b, i + 5)
                 continue
             }
@@ -555,8 +571,308 @@ fn acp_error_detail(err: AcpError) -> str {
     }
 }
 
+const KEY_ESC_BIT: u64 = 0x8000_0000_0000_0000
+
+@inline
 @overflow(wrap)
-fn scan_json_val_bytes(b: [u8], start: u64, depth: u64) -> (bool, u64) {
+priv fn pack_key_span(start_pos: u64, end_pos: u64, has_esc: bool) -> u64 {
+    let base = (start_pos & 0xFFFF_FFFF) | ((end_pos & 0x7FFF_FFFF) << 32)
+    if has_esc {
+        base | KEY_ESC_BIT
+    } else {
+        base
+    }
+}
+
+@derive(Copy)
+priv struct StrByteIter {
+    pos: u64,
+    end_excl: u64,
+    pend_len: u8,
+    pend_idx: u8,
+    pend0: u8,
+    pend1: u8,
+    pend2: u8,
+}
+
+@inline
+@overflow(wrap)
+priv fn new_str_byte_iter(q_start: u64, after_q: u64) -> StrByteIter {
+    StrByteIter {
+        pos: q_start + 1,
+        end_excl: after_q - 1,
+        pend_len: 0,
+        pend_idx: 0,
+        pend0: 0,
+        pend1: 0,
+        pend2: 0,
+    }
+}
+
+@overflow(wrap)
+priv fn next_str_decoded_byte(b: [u8], mut it: StrByteIter) -> (bool, u8) {
+    if it.pend_idx < it.pend_len {
+        let idx = it.pend_idx
+        it.pend_idx = idx + 1
+        let out_b = if idx == 0 {
+            it.pend0
+        } else if idx == 1 {
+            it.pend1
+        } else {
+            it.pend2
+        }
+        return (true, out_b)
+    }
+    if it.pos >= it.end_excl {
+        return (false, 0)
+    }
+    let c = b[it.pos]
+    if c != 92 {
+        it.pos += 1
+        return (true, c)
+    }
+    let esc = b[it.pos + 1]
+    if esc != 117 {
+        it.pos += 2
+        let mapped: u8 = if esc == 98 {
+            8
+        } else if esc == 102 {
+            12
+        } else if esc == 110 {
+            10
+        } else if esc == 114 {
+            13
+        } else if esc == 116 {
+            9
+        } else {
+            esc
+        }
+        return (true, mapped)
+    }
+    let u1 = parse_hex4_u64(b, it.pos + 2)
+    let cp: u64 = if u1 >= 0xD800 && u1 <= 0xDBFF {
+        let u2 = parse_hex4_u64(b, it.pos + 8)
+        it.pos += 12
+        0x10000 + ((u1 - 0xD800) << 10) + (u2 - 0xDC00)
+    } else {
+        it.pos += 6
+        u1
+    }
+    if cp < 0x80 {
+        return (true, cp.to_u8())
+    }
+    if cp < 0x800 {
+        it.pend0 = (0x80 | (cp & 0x3F)).to_u8()
+        it.pend_len = 1
+        it.pend_idx = 0
+        return (true, (0xC0 | (cp >> 6)).to_u8())
+    }
+    if cp < 0x10000 {
+        it.pend0 = (0x80 | ((cp >> 6) & 0x3F)).to_u8()
+        it.pend1 = (0x80 | (cp & 0x3F)).to_u8()
+        it.pend_len = 2
+        it.pend_idx = 0
+        return (true, (0xE0 | (cp >> 12)).to_u8())
+    }
+    it.pend0 = (0x80 | ((cp >> 12) & 0x3F)).to_u8()
+    it.pend1 = (0x80 | ((cp >> 6) & 0x3F)).to_u8()
+    it.pend2 = (0x80 | (cp & 0x3F)).to_u8()
+    it.pend_len = 3
+    it.pend_idx = 0
+    (true, (0xF0 | (cp >> 18)).to_u8())
+}
+
+priv fn json_keys_equal_slow(b: [u8], s1: u64, e1: u64, s2: u64, e2: u64) -> bool {
+    let it1 = new_str_byte_iter(s1, e1)
+    let it2 = new_str_byte_iter(s2, e2)
+    loop {
+        let (ok1, b1) = next_str_decoded_byte(b, mut it1)
+        let (ok2, b2) = next_str_decoded_byte(b, mut it2)
+        if ok1 != ok2 || b1 != b2 {
+            return false
+        }
+        if !ok1 {
+            return true
+        }
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn json_keys_equal_span(b: [u8], p1: u64, p2: u64) -> bool {
+    if ((p1 | p2) & KEY_ESC_BIT) == 0 {
+        let s1 = p1 & 0xFFFF_FFFF
+        let e1 = p1 >> 32
+        let s2 = p2 & 0xFFFF_FFFF
+        let e2 = p2 >> 32
+        return (e1 - s1 == e2 - s2) && std.bytes.eq(b[s1 + 1..e1 - 1], b[s2 + 1..e2 - 1])
+    }
+    let s1 = p1 & 0xFFFF_FFFF
+    let e1 = (p1 >> 32) & 0x7FFF_FFFF
+    let s2 = p2 & 0xFFFF_FFFF
+    let e2 = (p2 >> 32) & 0x7FFF_FFFF
+    json_keys_equal_slow(b, s1, e1, s2, e2)
+}
+
+@overflow(wrap)
+priv fn hash_json_key_span(b: [u8], packed: u64) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    let s = packed & 0xFFFF_FFFF
+    if (packed & KEY_ESC_BIT) == 0 {
+        let e = packed >> 32
+        let i = s + 1
+        let limit = e - 1
+        while i < limit {
+            h = (h ^ b[i].to_u64()) * 0x100000001b3
+            i += 1
+        }
+        return h
+    }
+    let e = (packed >> 32) & 0x7FFF_FFFF
+    let it = new_str_byte_iter(s, e)
+    loop {
+        let (ok, byte_v) = next_str_decoded_byte(b, mut it)
+        if !ok {
+            return h
+        }
+        h = (h ^ byte_v.to_u64()) * 0x100000001b3
+    }
+}
+
+priv struct KeyStack {
+    hashes: [u64; 24],
+    spans: [u64; 24],
+    top: u64,
+    ov_hashes: std.Vec<u64>,
+    ov_spans: std.Vec<u64>,
+}
+
+@inline
+priv fn new_key_stack() -> KeyStack {
+    KeyStack {
+        hashes: [0; 24],
+        spans: [0; 24],
+        top: 0,
+        ov_hashes: std.Vec.new(),
+        ov_spans: std.Vec.new(),
+    }
+}
+
+@derive(Copy)
+priv struct UnkKeyScope {
+    saved_top: u64,
+    saved_ov: u64,
+    count: u64,
+    p0: u64,
+    p1: u64,
+}
+
+@inline
+priv fn unk_scope_begin(ks: KeyStack, _first_pos: u64) -> UnkKeyScope {
+    UnkKeyScope {
+        saved_top: ks.top,
+        saved_ov: ks.ov_hashes.len(),
+        count: 0,
+        p0: 0,
+        p1: 0,
+    }
+}
+
+@inline
+priv fn unk_scope_end(scope: UnkKeyScope, mut ks: KeyStack) {
+    ks.top = scope.saved_top
+    while ks.ov_hashes.len() > scope.saved_ov {
+        let _ = ks.ov_hashes.pop() ?? 0
+        let _ = ks.ov_spans.pop() ?? 0
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn key_stack_push_hashed(mut ks: KeyStack, h: u64, packed: u64) -> bool {
+    if ks.top < 24 {
+        let t = ks.top
+        ks.hashes[t] = h
+        ks.spans[t] = packed
+        ks.top = t + 1
+        return true
+    }
+    if ks.ov_hashes.len() >= 1024 {
+        return false
+    }
+    ks.ov_hashes.push(h)
+    ks.ov_spans.push(packed)
+    true
+}
+
+@inline
+@overflow(wrap)
+priv fn key_stack_try_push_span(mut ks: KeyStack, b: [u8], packed: u64) -> bool {
+    let h = hash_json_key_span(b, packed)
+    key_stack_push_hashed(mut ks, h, packed)
+}
+
+@overflow(wrap)
+priv fn record_unknown_key(b: [u8], mut scope: UnkKeyScope, mut ks: KeyStack, k_s: u64, k_e: u64, k_esc: bool) -> bool {
+    let n = scope.count
+    if n >= 256 {
+        return false
+    }
+    let cur = pack_key_span(k_s, k_e, k_esc)
+    if n == 0 {
+        scope.p0 = cur
+        scope.count = 1
+        return true
+    }
+    if n == 1 {
+        if json_keys_equal_span(b, scope.p0, cur) {
+            return false
+        }
+        scope.p1 = cur
+        scope.count = 2
+        return true
+    }
+    if n == 2 {
+        if json_keys_equal_span(b, scope.p0, cur) || json_keys_equal_span(b, scope.p1, cur) {
+            return false
+        }
+        if !key_stack_try_push_span(mut ks, b, scope.p0) {
+            return false
+        }
+        if !key_stack_try_push_span(mut ks, b, scope.p1) {
+            return false
+        }
+        if !key_stack_try_push_span(mut ks, b, cur) {
+            return false
+        }
+        scope.count = 3
+        return true
+    }
+    let h = hash_json_key_span(b, cur)
+    let idx = scope.saved_top
+    while idx < ks.top {
+        if ks.hashes[idx] == h && json_keys_equal_span(b, ks.spans[idx], cur) {
+            return false
+        }
+        idx += 1
+    }
+    let oi = scope.saved_ov
+    let olen = ks.ov_hashes.len()
+    while oi < olen {
+        if ks.ov_hashes[oi] == h && json_keys_equal_span(b, ks.ov_spans[oi], cur) {
+            return false
+        }
+        oi += 1
+    }
+    if !key_stack_push_hashed(mut ks, h, cur) {
+        return false
+    }
+    scope.count = n + 1
+    true
+}
+
+@overflow(wrap)
+priv fn scan_json_val_checked(b: [u8], start: u64, depth: u64, mut ks: KeyStack) -> (bool, u64) {
     let i = skip_json_ws(b, start)
     if i >= b.len() {
         return (false, i)
@@ -595,7 +911,7 @@ fn scan_json_val_bytes(b: [u8], start: u64, depth: u64) -> (bool, u64) {
             return (true, p + 1)
         }
         loop {
-            let (ok, next_p) = scan_json_val_bytes(b, p, depth + 1)
+            let (ok, next_p) = scan_json_val_checked(b, p, depth + 1, mut ks)
             if !ok {
                 return (false, next_p)
             }
@@ -620,17 +936,18 @@ fn scan_json_val_bytes(b: [u8], start: u64, depth: u64) -> (bool, u64) {
         if p < b.len() && b[p] == 125 {
             return (true, p + 1)
         }
+        let scope = unk_scope_begin(ks, p)
         loop {
             p = skip_json_ws(b, p)
-            let (kok, after_k) = scan_json_str_bytes(b, p)
-            if !kok {
+            let (kok, after_k, k_esc) = scan_json_str_span(b, p)
+            if !kok || !record_unknown_key(b, mut scope, mut ks, p, after_k, k_esc) {
                 return (false, after_k)
             }
             p = skip_json_ws(b, after_k)
             if p >= b.len() || b[p] != 58 {
                 return (false, p)
             }
-            let (vok, after_v) = scan_json_val_bytes(b, p + 1, depth + 1)
+            let (vok, after_v) = scan_json_val_checked(b, p + 1, depth + 1, mut ks)
             if !vok {
                 return (false, after_v)
             }
@@ -639,6 +956,7 @@ fn scan_json_val_bytes(b: [u8], start: u64, depth: u64) -> (bool, u64) {
                 return (false, p)
             }
             if b[p] == 125 {
+                unk_scope_end(scope, mut ks)
                 return (true, p + 1)
             }
             if b[p] != 44 {
@@ -648,6 +966,12 @@ fn scan_json_val_bytes(b: [u8], start: u64, depth: u64) -> (bool, u64) {
         }
     }
     (false, i)
+}
+
+@overflow(wrap)
+fn scan_json_val_bytes(b: [u8], start: u64, depth: u64) -> (bool, u64) {
+    let ks = new_key_stack()
+    scan_json_val_checked(b, start, depth, mut ks)
 }
 
 fn is_valid_json_bytes(b: [u8]) -> bool {
@@ -778,168 +1102,6 @@ priv fn empty_span() -> SpanInfo {
     SpanInfo { present: false, start: 0, end: 0, has_escape: false }
 }
 
-priv struct RpcObjectIndex {
-    syntax_ok: bool,
-    is_object: bool,
-    jsonrpc: SpanInfo,
-    id: SpanInfo,
-    method: SpanInfo,
-    params: SpanInfo,
-    has_result: bool,
-    has_error: bool,
-}
-
-@inline
-priv fn invalid_rpc_index() -> RpcObjectIndex {
-    RpcObjectIndex {
-        syntax_ok: false,
-        is_object: false,
-        jsonrpc: empty_span(),
-        id: empty_span(),
-        method: empty_span(),
-        params: empty_span(),
-        has_result: false,
-        has_error: false,
-    }
-}
-
-/// Single-pass RFC 8259 + RFC 3629 validator and top-level (`depth == 1`) JSON-RPC 2.0 field indexer.
-/// Records the first occurrence of `"jsonrpc"`, `"id"`, `"method"`, `"params"`, `"result"`, and `"error"`,
-/// matching both unescaped ASCII keys and `\uXXXX`-escaped keys while validating the entire document once.
-@overflow(wrap)
-fn validate_and_index_rpc_object(b: [u8]) -> RpcObjectIndex {
-    let start = skip_json_ws(b, 0)
-    if start >= b.len() {
-        return invalid_rpc_index()
-    }
-    if b[start] != 123 {
-        let (ok, end_i) = scan_json_val_bytes(b, start, 0)
-        if !ok || skip_json_ws(b, end_i) != b.len() {
-            return invalid_rpc_index()
-        }
-        return RpcObjectIndex {
-            syntax_ok: true,
-            is_object: false,
-            jsonrpc: empty_span(),
-            id: empty_span(),
-            method: empty_span(),
-            params: empty_span(),
-            has_result: false,
-            has_error: false,
-        }
-    }
-    let idx = RpcObjectIndex {
-        syntax_ok: true,
-        is_object: true,
-        jsonrpc: empty_span(),
-        id: empty_span(),
-        method: empty_span(),
-        params: empty_span(),
-        has_result: false,
-        has_error: false,
-    }
-    let p = skip_json_ws(b, start + 1)
-    if p < b.len() && b[p] == 125 {
-        if skip_json_ws(b, p + 1) != b.len() {
-            return invalid_rpc_index()
-        }
-        return idx
-    }
-    loop {
-        p = skip_json_ws(b, p)
-        let (kok, key_end, key_esc) = scan_json_str_span(b, p)
-        if !kok {
-            return invalid_rpc_index()
-        }
-        let colon = skip_json_ws(b, key_end)
-        if colon >= b.len() || b[colon] != 58 {
-            return invalid_rpc_index()
-        }
-        let val_start = skip_json_ws(b, colon + 1)
-        if val_start >= b.len() {
-            return invalid_rpc_index()
-        }
-        let vok = false
-        let val_end: u64 = val_start
-        let val_esc = false
-        if b[val_start] == 34 {
-            let (so, se, sesc) = scan_json_str_span(b, val_start)
-            vok = so
-            val_end = se
-            val_esc = sesc
-        } else {
-            let (vo, ve) = scan_json_val_bytes(b, val_start, 1)
-            vok = vo
-            val_end = ve
-        }
-        if !vok {
-            return invalid_rpc_index()
-        }
-        let span = SpanInfo { present: true, start: val_start, end: val_end, has_escape: val_esc }
-        if !key_esc {
-            let ks = p + 1
-            let ke = key_end - 1
-            let klen = ke - ks
-            if klen == 2 {
-                if !idx.id.present && b[ks] == 'i' && b[ks + 1] == 'd' {
-                    idx.id = span
-                }
-            } else if klen == 5 {
-                if !idx.has_error && std.bytes.eq(b[ks..ke], b"error") {
-                    idx.has_error = true
-                }
-            } else if klen == 6 {
-                let c0 = b[ks]
-                if c0 == 'm' {
-                    if !idx.method.present && std.bytes.eq(b[ks..ke], b"method") {
-                        idx.method = span
-                    }
-                } else if c0 == 'p' {
-                    if !idx.params.present && std.bytes.eq(b[ks..ke], b"params") {
-                        idx.params = span
-                    }
-                } else if c0 == 'r' {
-                    if !idx.has_result && std.bytes.eq(b[ks..ke], b"result") {
-                        idx.has_result = true
-                    }
-                }
-            } else if klen == 7 {
-                if !idx.jsonrpc.present && std.bytes.eq(b[ks..ke], b"jsonrpc") {
-                    idx.jsonrpc = span
-                }
-            }
-        } else {
-            if !idx.id.present && json_key_equals_ascii(b, p, key_end, b"id") {
-                idx.id = span
-            } else if !idx.jsonrpc.present && json_key_equals_ascii(b, p, key_end, b"jsonrpc") {
-                idx.jsonrpc = span
-            } else if !idx.method.present && json_key_equals_ascii(b, p, key_end, b"method") {
-                idx.method = span
-            } else if !idx.params.present && json_key_equals_ascii(b, p, key_end, b"params") {
-                idx.params = span
-            } else if !idx.has_result && json_key_equals_ascii(b, p, key_end, b"result") {
-                idx.has_result = true
-            } else if !idx.has_error && json_key_equals_ascii(b, p, key_end, b"error") {
-                idx.has_error = true
-            }
-        }
-        p = skip_json_ws(b, val_end)
-        if p >= b.len() {
-            return invalid_rpc_index()
-        }
-        if b[p] == 125 {
-            if skip_json_ws(b, p + 1) != b.len() {
-                return invalid_rpc_index()
-            }
-            return idx
-        }
-        if b[p] != 44 {
-            return invalid_rpc_index()
-        }
-        p += 1
-    }
-}
-
 @inline
 fn json_span_equals_ascii(b: [u8], span: SpanInfo, target: [u8]) -> bool {
     if !span.present || span.end < span.start + 2 || b[span.start] != 34 {
@@ -962,6 +1124,7 @@ fn json_key_matches_lit(b: [u8], k_start: u64, k_end: u64, k_esc: bool, target: 
 /// Parse an unsigned 64-bit JSON integer token `b[start..end]` with exact `std.u64.MAX` overflow checks.
 /// Rejects negative numbers, `-0`, fractions, exponents, strings, and `null`.
 @inline
+@overflow(wrap)
 fn parse_u64_json_span(b: [u8], start: u64, end: u64) -> (bool, u64) {
     if start >= end || end > b.len() {
         return (false, 0)
@@ -1009,7 +1172,7 @@ fn unescape_json_str_append(b: [u8], quote_start: u64, after_quote: u64, mut dst
         if next_bs >= end_excl {
             break
         }
-        match std.json.decode_escape_at(b, next_bs, .Replace) {
+        match std.json.decode_escape_at(b, next_bs, .Reject) {
             .Some(dec) => {
                 let _ = dst.push_scalar(dec.cp)
                 pos = dec.next
@@ -1021,407 +1184,872 @@ fn unescape_json_str_append(b: [u8], quote_start: u64, after_quote: u64, mut dst
     }
 }
 
+/// Match `method_span` to: 1 = `initialize`, 2 = `session/new`, 3 = `session/prompt`, 4 = `session/cancel`, 0 = unknown.
+/// Zero-allocation on both unescaped and `\uXXXX`-escaped method strings.
 @inline
 @overflow(wrap)
-priv fn skip_prevalidated_str(b: [u8], quote_start: u64) -> (u64, bool) {
-    let n = b.len()
-    let stop = std.json.stop_at(b, quote_start + 1)
-    if stop < n && b[stop] == 34 {
-        return (stop + 1, false)
-    }
-    let i = stop
-    let has_esc = false
-    while i < n {
-        let c = b[i]
-        if c == 34 {
-            return (i + 1, has_esc)
-        }
-        if c == 92 {
-            has_esc = true
-            i += 2
-            continue
-        }
-        i += 1
-        if i < n && b[i] >= 32 && b[i] < 128 && b[i] != 34 && b[i] != 92 {
-            i = std.json.stop_at(b, i)
-        }
-    }
-    (n, has_esc)
-}
-
-@inline
-@overflow(wrap)
-priv fn skip_prevalidated_val(b: [u8], val_start: u64) -> u64 {
-    let n = b.len()
-    let c = b[val_start]
-    if c == 34 {
-        let (end_s, _) = skip_prevalidated_str(b, val_start)
-        return end_s
-    }
-    if c == 123 || c == 91 {
-        let depth: u64 = 1
-        let i = val_start + 1
-        while i < n {
-            let ch = b[i]
-            if ch == 34 {
-                let (after_s, _) = skip_prevalidated_str(b, i)
-                i = after_s
-                continue
-            }
-            if ch == 123 || ch == 91 {
-                depth += 1
-            } else if ch == 125 || ch == 93 {
-                depth -= 1
-                if depth == 0 {
-                    return i + 1
+priv fn classify_acp_method_pure(b: [u8], method_span: SpanInfo) -> u8 {
+    if !method_span.has_escape {
+        let ms = method_span.start + 1
+        let mlen = (method_span.end - 1) - ms
+        if mlen == 14 {
+            if b[ms] == 's' && b[ms + 1] == 'e' && b[ms + 2] == 's' && b[ms + 3] == 's' && b[ms + 4] == 'i' && b[ms + 5] == 'o' && b[ms + 6] == 'n' && b[ms + 7] == '/' {
+                if b[ms + 8] == 'p' && b[ms + 9] == 'r' && b[ms + 10] == 'o' && b[ms + 11] == 'm' && b[ms + 12] == 'p' && b[ms + 13] == 't' {
+                    return 3
+                }
+                if b[ms + 8] == 'c' && b[ms + 9] == 'a' && b[ms + 10] == 'n' && b[ms + 11] == 'c' && b[ms + 12] == 'e' && b[ms + 13] == 'l' {
+                    return 4
                 }
             }
+            return 0
+        }
+        if mlen == 11 {
+            if b[ms] == 's' && b[ms + 1] == 'e' && b[ms + 2] == 's' && b[ms + 3] == 's' && b[ms + 4] == 'i' && b[ms + 5] == 'o' && b[ms + 6] == 'n' && b[ms + 7] == '/' && b[ms + 8] == 'n' && b[ms + 9] == 'e' && b[ms + 10] == 'w' {
+                return 2
+            }
+            return 0
+        }
+        if mlen == 10 {
+            if b[ms] == 'i' && b[ms + 1] == 'n' && b[ms + 2] == 'i' && b[ms + 3] == 't' && b[ms + 4] == 'i' && b[ms + 5] == 'a' && b[ms + 6] == 'l' && b[ms + 7] == 'i' && b[ms + 8] == 'z' && b[ms + 9] == 'e' {
+                return 1
+            }
+            return 0
+        }
+        return 0
+    }
+    if json_key_equals_ascii(b, method_span.start, method_span.end, b"session/prompt") {
+        return 3
+    }
+    if json_key_equals_ascii(b, method_span.start, method_span.end, b"session/new") {
+        return 2
+    }
+    if json_key_equals_ascii(b, method_span.start, method_span.end, b"initialize") {
+        return 1
+    }
+    if json_key_equals_ascii(b, method_span.start, method_span.end, b"session/cancel") {
+        return 4
+    }
+    0
+}
+
+/// Fast single-pass scan + parse for JSON integer tokens (`0..=u64::MAX`).
+/// Returns `(syntax_ok, end_pos, is_u64, u64_val)`.
+@inline
+@overflow(wrap)
+priv fn scan_and_parse_u64_val(b: [u8], vs: u64, depth: u64, mut ks: KeyStack) -> (bool, u64, bool, u64) {
+    let n = b.len()
+    let c0 = b[vs]
+    if c0 >= 49 && c0 <= 57 {
+        let acc: u64 = (c0 - 48).to_u64()
+        let i = vs + 1
+        while i < n && b[i] >= 48 && b[i] <= 57 {
             i += 1
         }
-        return n
-    }
-    let i = val_start + 1
-    while i < n {
-        let ch = b[i]
-        if ch <= 32 || ch == 44 || ch == 125 || ch == 93 {
-            return i
+        let dlen = i - vs
+        let has_frac_exp = i < n && (b[i] == 46 || b[i] == 101 || b[i] == 69)
+        if !has_frac_exp && dlen <= 19 {
+            let k = vs + 1
+            while k < i {
+                acc = (acc * 10) + (b[k] - 48).to_u64()
+                k += 1
+            }
+            return (true, i, true, acc)
         }
-        i += 1
+        let (ok, ve) = scan_json_num_bytes(b, vs)
+        if !ok {
+            return (false, ve, false, 0)
+        }
+        if has_frac_exp {
+            return (true, ve, false, 0)
+        }
+        let (uok, uv) = parse_u64_json_span(b, vs, ve)
+        return (true, ve, uok, uv)
     }
-    n
+    if c0 == 48 {
+        let next_i = vs + 1
+        if next_i >= n || (b[next_i] != 46 && b[next_i] != 101 && b[next_i] != 69 && (b[next_i] < 48 || b[next_i] > 57)) {
+            return (true, next_i, true, 0)
+        }
+    }
+    let (vo, ve) = scan_json_val_checked(b, vs, depth, mut ks)
+    (vo, ve, false, 0)
 }
 
-priv fn validate_fs_caps_obj_bytes(b: [u8], start: u64) -> bool {
-    if start >= b.len() || b[start] != 123 {
-        return false
-    }
-    let p = skip_json_ws(b, start + 1)
-    if p < b.len() && b[p] == 125 {
-        return true
-    }
-    let seen_r = false
-    let seen_w = false
-    loop {
-        p = skip_json_ws(b, p)
-        let (kend, kesc) = skip_prevalidated_str(b, p)
-        let colon = skip_json_ws(b, kend)
-        let vs = skip_json_ws(b, colon + 1)
-        let ve = skip_prevalidated_val(b, vs)
-        if !seen_r && json_key_matches_lit(b, p, kend, kesc, b"readTextFile") {
-            seen_r = true
-            let c0 = b[vs]
-            if c0 != 'n' && c0 != 't' && c0 != 'f' {
-                return false
-            }
-        } else if !seen_w && json_key_matches_lit(b, p, kend, kesc, b"writeTextFile") {
-            seen_w = true
-            let c0 = b[vs]
-            if c0 != 'n' && c0 != 't' && c0 != 'f' {
-                return false
-            }
-        }
-        p = skip_json_ws(b, ve)
-        if b[p] == 125 {
-            return true
-        }
-        p += 1
-    }
-}
-
-priv fn validate_client_caps_obj_bytes(b: [u8], start: u64) -> bool {
-    if start >= b.len() || b[start] != 123 {
-        return false
-    }
-    let p = skip_json_ws(b, start + 1)
-    if p < b.len() && b[p] == 125 {
-        return true
-    }
-    let seen_term = false
-    let seen_fs = false
-    loop {
-        p = skip_json_ws(b, p)
-        let (kend, kesc) = skip_prevalidated_str(b, p)
-        let colon = skip_json_ws(b, kend)
-        let vs = skip_json_ws(b, colon + 1)
-        let ve = skip_prevalidated_val(b, vs)
-        if !seen_term && json_key_matches_lit(b, p, kend, kesc, b"terminal") {
-            seen_term = true
-            let c0 = b[vs]
-            if c0 != 'n' && c0 != 't' && c0 != 'f' {
-                return false
-            }
-        } else if !seen_fs && json_key_matches_lit(b, p, kend, kesc, b"fs") {
-            seen_fs = true
-            if b[vs] != 'n' && !validate_fs_caps_obj_bytes(b, vs) {
-                return false
-            }
-        }
-        p = skip_json_ws(b, ve)
-        if b[p] == 125 {
-            return true
-        }
-        p += 1
-    }
-}
-
-priv fn validate_client_info_obj_bytes(b: [u8], start: u64) -> bool {
-    if start >= b.len() || b[start] != 123 {
-        return false
-    }
-    let p = skip_json_ws(b, start + 1)
-    if p < b.len() && b[p] == 125 {
-        return true
-    }
-    let seen_name = false
-    let seen_ver = false
-    loop {
-        p = skip_json_ws(b, p)
-        let (kend, kesc) = skip_prevalidated_str(b, p)
-        let colon = skip_json_ws(b, kend)
-        let vs = skip_json_ws(b, colon + 1)
-        let ve = skip_prevalidated_val(b, vs)
-        if !seen_name && json_key_matches_lit(b, p, kend, kesc, b"name") {
-            seen_name = true
-            if b[vs] != 'n' && b[vs] != 34 {
-                return false
-            }
-        } else if !seen_ver && json_key_matches_lit(b, p, kend, kesc, b"version") {
-            seen_ver = true
-            if b[vs] != 'n' && b[vs] != 34 {
-                return false
-            }
-        }
-        p = skip_json_ws(b, ve)
-        if b[p] == 125 {
-            return true
-        }
-        p += 1
-    }
-}
-
-priv fn validate_initialize_params_bytes(b: [u8], params: SpanInfo) -> bool {
-    if !params.present || params.start >= b.len() || b[params.start] != 123 {
-        return false
-    }
-    let p = skip_json_ws(b, params.start + 1)
-    if p < b.len() && b[p] == 125 {
-        return false
-    }
-    let seen_proto = false
-    let proto_ok = false
-    let seen_caps = false
-    let seen_info = false
-    loop {
-        p = skip_json_ws(b, p)
-        let (kend, kesc) = skip_prevalidated_str(b, p)
-        let colon = skip_json_ws(b, kend)
-        let vs = skip_json_ws(b, colon + 1)
-        let ve = skip_prevalidated_val(b, vs)
-        if !seen_proto && json_key_matches_lit(b, p, kend, kesc, b"protocolVersion") {
-            seen_proto = true
-            let (uok, _) = parse_u64_json_span(b, vs, ve)
-            if !uok {
-                return false
-            }
-            proto_ok = true
-        } else if !seen_caps && json_key_matches_lit(b, p, kend, kesc, b"clientCapabilities") {
-            seen_caps = true
-            if b[vs] != 'n' && !validate_client_caps_obj_bytes(b, vs) {
-                return false
-            }
-        } else if !seen_info && json_key_matches_lit(b, p, kend, kesc, b"clientInfo") {
-            seen_info = true
-            if b[vs] != 'n' && !validate_client_info_obj_bytes(b, vs) {
-                return false
-            }
-        }
-        p = skip_json_ws(b, ve)
-        if b[p] == 125 {
-            break
-        }
-        p += 1
-    }
-    seen_proto && proto_ok
+priv struct FusedRpcIndex {
+    is_object: bool,
+    jsonrpc_ok: bool,
+    has_id_key: bool,
+    id_valid_u64: bool,
+    id_val: u64,
+    has_method_key: bool,
+    method_is_str: bool,
+    mkind: u8,
+    method_span: SpanInfo,
+    has_result: bool,
+    has_error: bool,
+    params_is_obj: bool,
+    seen_proto_ok: bool,
+    bad_init: bool,
+    seen_cwd_ok: bool,
+    bad_new: bool,
+    seen_sess_ok: bool,
+    seen_prompt_ok: bool,
+    bad_prompt: bool,
+    sess_span: SpanInfo,
+    first_text_span: SpanInfo,
 }
 
 @inline
-priv fn validate_new_session_params_bytes(b: [u8], params: SpanInfo) -> bool {
-    if !params.present || params.start >= b.len() || b[params.start] != 123 {
-        return false
+priv fn empty_fused_rpc_index() -> FusedRpcIndex {
+    FusedRpcIndex {
+        is_object: false,
+        jsonrpc_ok: false,
+        has_id_key: false,
+        id_valid_u64: false,
+        id_val: 0,
+        has_method_key: false,
+        method_is_str: false,
+        mkind: 0,
+        method_span: empty_span(),
+        has_result: false,
+        has_error: false,
+        params_is_obj: false,
+        seen_proto_ok: false,
+        bad_init: false,
+        seen_cwd_ok: false,
+        bad_new: false,
+        seen_sess_ok: false,
+        seen_prompt_ok: false,
+        bad_prompt: false,
+        sess_span: empty_span(),
+        first_text_span: empty_span(),
     }
-    let p = skip_json_ws(b, params.start + 1)
-    if p < b.len() && b[p] == 125 {
-        return false
+}
+
+/// Unified validator for `initialize` sub-objects (`mode == 1`: `clientCapabilities`, `2`: `fs`, `3`: `clientInfo`).
+@overflow(wrap)
+priv fn scan_init_subobj_fused(b: [u8], start: u64, depth: u64, mode: u8, mut ks: KeyStack) -> (bool, u64, bool) {
+    if b[start] == 110 {
+        if start + 4 <= b.len() && b[start + 1] == 117 && b[start + 2] == 108 && b[start + 3] == 108 {
+            return (true, start + 4, true)
+        }
+        return (false, start, false)
     }
-    let seen_cwd = false
-    let cwd_ok = false
-    let seen_mcp = false
+    if b[start] != 123 {
+        let (ok, ve) = scan_json_val_checked(b, start, depth, mut ks)
+        return (ok, ve, false)
+    }
+    if depth >= 64 {
+        return (false, start, false)
+    }
+    let p = skip_json_ws(b, start + 1)
+    if p >= b.len() {
+        return (false, p, false)
+    }
+    if b[p] == 125 {
+        return (true, p + 1, true)
+    }
+    let seen_known: u8 = 0
+    let unk = unk_scope_begin(ks, p)
+    let schema_ok = true
     loop {
         p = skip_json_ws(b, p)
-        let (kend, kesc) = skip_prevalidated_str(b, p)
-        let colon = skip_json_ws(b, kend)
-        let vs = skip_json_ws(b, colon + 1)
-        let ve = skip_prevalidated_val(b, vs)
-        if !seen_cwd && json_key_matches_lit(b, p, kend, kesc, b"cwd") {
-            seen_cwd = true
-            if b[vs] != 34 {
-                return false
+        let (kok, kend, kesc) = scan_json_str_span(b, p)
+        if !kok {
+            return (false, kend, false)
+        }
+        let ktag: u8 = 0
+        if mode == 1 {
+            if json_key_matches_lit(b, p, kend, kesc, b"fs") {
+                ktag = 1
+            } else if json_key_matches_lit(b, p, kend, kesc, b"terminal") {
+                ktag = 2
             }
-            cwd_ok = true
-        } else if !seen_mcp && json_key_matches_lit(b, p, kend, kesc, b"mcpServers") {
-            seen_mcp = true
-            if b[vs] != 'n' && b[vs] != 91 {
-                return false
+        } else if mode == 2 {
+            if json_key_matches_lit(b, p, kend, kesc, b"readTextFile") {
+                ktag = 1
+            } else if json_key_matches_lit(b, p, kend, kesc, b"writeTextFile") {
+                ktag = 2
+            }
+        } else {
+            if json_key_matches_lit(b, p, kend, kesc, b"name") {
+                ktag = 1
+            } else if json_key_matches_lit(b, p, kend, kesc, b"version") {
+                ktag = 2
+            }
+        }
+        if ktag != 0 {
+            let bit: u8 = 1u8 << ktag
+            if (seen_known & bit) != 0 {
+                return (false, kend, false)
+            }
+            seen_known |= bit
+        } else if !record_unknown_key(b, mut unk, mut ks, p, kend, kesc) {
+            return (false, kend, false)
+        }
+        let colon = skip_json_ws(b, kend)
+        if colon >= b.len() || b[colon] != 58 {
+            return (false, colon, false)
+        }
+        let vs = skip_json_ws(b, colon + 1)
+        if vs >= b.len() {
+            return (false, vs, false)
+        }
+        let ve: u64 = vs
+        if mode == 1 && ktag == 1 {
+            let (fok, fve, fschema) = scan_init_subobj_fused(b, vs, depth + 1, 2, mut ks)
+            if !fok {
+                return (false, fve, false)
+            }
+            ve = fve
+            if !fschema {
+                schema_ok = false
+            }
+        } else {
+            let (vok, vse) = scan_json_val_checked(b, vs, depth + 1, mut ks)
+            if !vok {
+                return (false, vse, false)
+            }
+            ve = vse
+            if ktag != 0 {
+                let c0 = b[vs]
+                if mode == 3 {
+                    if c0 != 110 && c0 != 34 {
+                        schema_ok = false
+                    }
+                } else if c0 != 110 && c0 != 116 && c0 != 102 {
+                    schema_ok = false
+                }
             }
         }
         p = skip_json_ws(b, ve)
+        if p >= b.len() {
+            return (false, p, false)
+        }
         if b[p] == 125 {
-            break
+            unk_scope_end(unk, mut ks)
+            return (true, p + 1, schema_ok)
+        }
+        if b[p] != 44 {
+            return (false, p, false)
         }
         p += 1
     }
-    seen_cwd && cwd_ok
 }
 
 @overflow(wrap)
-priv fn validate_prompt_array_in_place(b: [u8], arr_start: u64) -> (bool, u64, SpanInfo) {
-    if arr_start >= b.len() || b[arr_start] != 91 {
-        return (false, arr_start, empty_span())
+priv fn scan_prompt_array_fused(b: [u8], arr_start: u64, depth: u64, mut ks: KeyStack) -> (bool, u64, bool, SpanInfo) {
+    if b[arr_start] != 91 {
+        let (ok, ve) = scan_json_val_checked(b, arr_start, depth, mut ks)
+        return (ok, ve, false, empty_span())
+    }
+    if depth >= 64 {
+        return (false, arr_start, false, empty_span())
     }
     let p = skip_json_ws(b, arr_start + 1)
-    if p < b.len() && b[p] == 93 {
-        return (false, p + 1, empty_span())
+    if p >= b.len() {
+        return (false, p, false, empty_span())
     }
+    if b[p] == 93 {
+        return (true, p + 1, false, empty_span())
+    }
+    let schema_ok = true
     let first_text = empty_span()
     loop {
         p = skip_json_ws(b, p)
-        if p >= b.len() || b[p] != 123 {
-            return (false, p, empty_span())
+        if p >= b.len() {
+            return (false, p, false, empty_span())
         }
-        let ep = skip_json_ws(b, p + 1)
-        if ep < b.len() && b[ep] == 125 {
-            return (false, ep + 1, empty_span())
-        }
-        let seen_type = false
-        let seen_text = false
-        let type_span = empty_span()
-        let text_span = empty_span()
-        loop {
-            ep = skip_json_ws(b, ep)
-            let (kend, kesc) = skip_prevalidated_str(b, ep)
-            let colon = skip_json_ws(b, kend)
-            let vs = skip_json_ws(b, colon + 1)
-            let ve: u64 = vs
-            let vesc = false
-            if b[vs] == 34 {
-                let (se, sesc) = skip_prevalidated_str(b, vs)
-                ve = se
-                vesc = sesc
-            } else {
-                ve = skip_prevalidated_val(b, vs)
+        if b[p] != 123 {
+            schema_ok = false
+            let (eok, eve) = scan_json_val_checked(b, p, depth + 1, mut ks)
+            if !eok {
+                return (false, eve, false, empty_span())
             }
-            if !kesc {
-                if kend - ep == 6 && b[ep + 1] == 't' {
-                    if !seen_type && b[ep + 2] == 'y' && b[ep + 3] == 'p' && b[ep + 4] == 'e' {
-                        seen_type = true
+            p = eve
+        } else {
+            if depth + 1 >= 64 {
+                return (false, p, false, empty_span())
+            }
+            let ep = skip_json_ws(b, p + 1)
+            if ep >= b.len() {
+                return (false, ep, false, empty_span())
+            }
+            if b[ep] == 125 {
+                schema_ok = false
+                p = ep + 1
+            } else {
+                let seen_known: u8 = 0
+                let unk = unk_scope_begin(ks, ep)
+                let type_span = empty_span()
+                let text_span = empty_span()
+                loop {
+                    ep = skip_json_ws(b, ep)
+                    let (kok, kend, kesc) = scan_json_str_span(b, ep)
+                    if !kok {
+                        return (false, kend, false, empty_span())
+                    }
+                    let btag: u8 = 0
+                    if !kesc {
+                        if kend - ep == 6 && b[ep + 1] == 't' {
+                            if b[ep + 2] == 'y' && b[ep + 3] == 'p' && b[ep + 4] == 'e' {
+                                btag = 1
+                            } else if b[ep + 2] == 'e' && b[ep + 3] == 'x' && b[ep + 4] == 't' {
+                                btag = 2
+                            }
+                        }
+                    } else if json_key_equals_ascii(b, ep, kend, b"type") {
+                        btag = 1
+                    } else if json_key_equals_ascii(b, ep, kend, b"text") {
+                        btag = 2
+                    }
+                    if btag != 0 {
+                        let bit: u8 = 1u8 << btag
+                        if (seen_known & bit) != 0 {
+                            return (false, kend, false, empty_span())
+                        }
+                        seen_known |= bit
+                    } else if !record_unknown_key(b, mut unk, mut ks, ep, kend, kesc) {
+                        return (false, kend, false, empty_span())
+                    }
+                    let colon = skip_json_ws(b, kend)
+                    if colon >= b.len() || b[colon] != 58 {
+                        return (false, colon, false, empty_span())
+                    }
+                    let vs = skip_json_ws(b, colon + 1)
+                    if vs >= b.len() {
+                        return (false, vs, false, empty_span())
+                    }
+                    let ve: u64 = vs
+                    let vesc = false
+                    if b[vs] == 34 {
+                        let (so, se, sesc) = scan_json_str_span(b, vs)
+                        if !so {
+                            return (false, se, false, empty_span())
+                        }
+                        ve = se
+                        vesc = sesc
+                    } else {
+                        let (vo, vse) = scan_json_val_checked(b, vs, depth + 2, mut ks)
+                        if !vo {
+                            return (false, vse, false, empty_span())
+                        }
+                        ve = vse
+                    }
+                    if btag == 1 {
                         type_span = SpanInfo { present: true, start: vs, end: ve, has_escape: vesc }
-                    } else if !seen_text && b[ep + 2] == 'e' && b[ep + 3] == 'x' && b[ep + 4] == 't' {
-                        seen_text = true
+                    } else if btag == 2 {
                         text_span = SpanInfo { present: true, start: vs, end: ve, has_escape: vesc }
                     }
+                    ep = skip_json_ws(b, ve)
+                    if ep >= b.len() {
+                        return (false, ep, false, empty_span())
+                    }
+                    if b[ep] == 125 {
+                        unk_scope_end(unk, mut ks)
+                        p = ep + 1
+                        break
+                    }
+                    if b[ep] != 44 {
+                        return (false, ep, false, empty_span())
+                    }
+                    ep += 1
                 }
-            } else {
-                if !seen_type && json_key_equals_ascii(b, ep, kend, b"type") {
-                    seen_type = true
-                    type_span = SpanInfo { present: true, start: vs, end: ve, has_escape: vesc }
-                } else if !seen_text && json_key_equals_ascii(b, ep, kend, b"text") {
-                    seen_text = true
-                    text_span = SpanInfo { present: true, start: vs, end: ve, has_escape: vesc }
+                if !type_span.present || b[type_span.start] != 34 {
+                    schema_ok = false
+                } else {
+                    let is_text = if !type_span.has_escape {
+                        (type_span.end - type_span.start == 6)
+                            && b[type_span.start + 1] == 't'
+                            && b[type_span.start + 2] == 'e'
+                            && b[type_span.start + 3] == 'x'
+                            && b[type_span.start + 4] == 't'
+                    } else {
+                        json_key_equals_ascii(b, type_span.start, type_span.end, b"text")
+                    }
+                    if is_text {
+                        if !text_span.present || b[text_span.start] != 34 {
+                            schema_ok = false
+                        } else if !first_text.present {
+                            first_text = text_span
+                        }
+                    }
                 }
-            }
-            ep = skip_json_ws(b, ve)
-            if b[ep] == 125 {
-                p = ep + 1
-                break
-            }
-            ep += 1
-        }
-        if !seen_type || b[type_span.start] != 34 {
-            return (false, p, empty_span())
-        }
-        if json_span_equals_ascii(b, type_span, b"text") {
-            if !seen_text || b[text_span.start] != 34 {
-                return (false, p, empty_span())
-            }
-            if !first_text.present {
-                first_text = text_span
             }
         }
         p = skip_json_ws(b, p)
+        if p >= b.len() {
+            return (false, p, false, empty_span())
+        }
         if b[p] == 93 {
-            if !first_text.present {
-                return (false, p + 1, empty_span())
-            }
-            return (true, p + 1, first_text)
+            let pok = schema_ok && first_text.present
+            return (true, p + 1, pok, first_text)
+        }
+        if b[p] != 44 {
+            return (false, p, false, empty_span())
         }
         p += 1
     }
 }
 
 @inline
-priv fn validate_prompt_params_bytes(b: [u8], params: SpanInfo) -> (bool, SpanInfo, SpanInfo) {
-    if !params.present || params.start >= b.len() || b[params.start] != 123 {
-        return (false, empty_span(), empty_span())
+@overflow(wrap)
+priv fn classify_params_key(b: [u8], k_s: u64, k_e: u64, k_esc: bool) -> u8 {
+    if !k_esc {
+        let ks = k_s + 1
+        let klen = (k_e - 1) - ks
+        if klen == 9 {
+            if b[ks] == 's' && b[ks + 1] == 'e' && b[ks + 2] == 's' && b[ks + 3] == 's' && b[ks + 4] == 'i' && b[ks + 5] == 'o' && b[ks + 6] == 'n' && b[ks + 7] == 'I' && b[ks + 8] == 'd' {
+                return 1
+            }
+            return 0
+        }
+        if klen == 6 {
+            if b[ks] == 'p' && b[ks + 1] == 'r' && b[ks + 2] == 'o' && b[ks + 3] == 'm' && b[ks + 4] == 'p' && b[ks + 5] == 't' {
+                return 2
+            }
+            return 0
+        }
+        if klen == 3 {
+            if b[ks] == 'c' && b[ks + 1] == 'w' && b[ks + 2] == 'd' {
+                return 3
+            }
+            return 0
+        }
+        if klen == 10 {
+            if b[ks] == 'm' && std.bytes.eq(b[ks..k_e - 1], b"mcpServers") {
+                return 4
+            }
+            if b[ks] == 'c' && std.bytes.eq(b[ks..k_e - 1], b"clientInfo") {
+                return 7
+            }
+            return 0
+        }
+        if klen == 15 {
+            if std.bytes.eq(b[ks..k_e - 1], b"protocolVersion") {
+                return 5
+            }
+            return 0
+        }
+        if klen == 18 {
+            if std.bytes.eq(b[ks..k_e - 1], b"clientCapabilities") {
+                return 6
+            }
+            return 0
+        }
+        return 0
     }
-    let p = skip_json_ws(b, params.start + 1)
-    if p < b.len() && b[p] == 125 {
-        return (false, empty_span(), empty_span())
+    if json_key_equals_ascii(b, k_s, k_e, b"sessionId") {
+        return 1
     }
-    let seen_sess = false
-    let sess_span = empty_span()
-    let seen_prompt = false
-    let first_text = empty_span()
+    if json_key_equals_ascii(b, k_s, k_e, b"prompt") {
+        return 2
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"cwd") {
+        return 3
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"mcpServers") {
+        return 4
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"protocolVersion") {
+        return 5
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"clientCapabilities") {
+        return 6
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"clientInfo") {
+        return 7
+    }
+    0
+}
+
+@overflow(wrap)
+priv fn scan_params_object_fused(b: [u8], start: u64, mut idx: FusedRpcIndex, mut ks: KeyStack) -> (bool, u64) {
+    idx.params_is_obj = true
+    let p = skip_json_ws(b, start + 1)
+    if p >= b.len() {
+        return (false, p)
+    }
+    if b[p] == 125 {
+        return (true, p + 1)
+    }
+    let seen_known: u8 = 0
+    let unk = unk_scope_begin(ks, p)
     loop {
         p = skip_json_ws(b, p)
-        let (kend, kesc) = skip_prevalidated_str(b, p)
-        let colon = skip_json_ws(b, kend)
-        let vs = skip_json_ws(b, colon + 1)
-        let ve: u64 = vs
-        if !seen_sess && json_key_matches_lit(b, p, kend, kesc, b"sessionId") {
-            seen_sess = true
-            if b[vs] != 34 {
-                return (false, empty_span(), empty_span())
+        let (kok, kend, kesc) = scan_json_str_span(b, p)
+        if !kok {
+            return (false, kend)
+        }
+        let ptag = classify_params_key(b, p, kend, kesc)
+        if ptag != 0 {
+            let bit: u8 = 1u8 << ptag
+            if (seen_known & bit) != 0 {
+                return (false, kend)
             }
-            let (se, sesc) = skip_prevalidated_str(b, vs)
-            ve = se
-            sess_span = SpanInfo { present: true, start: vs, end: se, has_escape: sesc }
-        } else if !seen_prompt && json_key_matches_lit(b, p, kend, kesc, b"prompt") {
-            seen_prompt = true
-            let (aok, ae, ft) = validate_prompt_array_in_place(b, vs)
+            seen_known |= bit
+        } else if !record_unknown_key(b, mut unk, mut ks, p, kend, kesc) {
+            return (false, kend)
+        }
+        let colon = skip_json_ws(b, kend)
+        if colon >= b.len() || b[colon] != 58 {
+            return (false, colon)
+        }
+        let vs = skip_json_ws(b, colon + 1)
+        if vs >= b.len() {
+            return (false, vs)
+        }
+        let ve: u64 = vs
+        if ptag == 1 {
+            if b[vs] == 34 {
+                let (so, se, sesc) = scan_json_str_span(b, vs)
+                if !so {
+                    return (false, se)
+                }
+                ve = se
+                idx.sess_span = SpanInfo { present: true, start: vs, end: se, has_escape: sesc }
+                idx.seen_sess_ok = true
+            } else {
+                let (vo, vse) = scan_json_val_checked(b, vs, 2, mut ks)
+                if !vo {
+                    return (false, vse)
+                }
+                ve = vse
+                idx.bad_prompt = true
+            }
+        } else if ptag == 2 {
+            let (aok, ae, ap_schema, ft) = scan_prompt_array_fused(b, vs, 2, mut ks)
             if !aok {
-                return (false, empty_span(), empty_span())
+                return (false, ae)
             }
             ve = ae
-            first_text = ft
+            if ap_schema {
+                idx.seen_prompt_ok = true
+                idx.first_text_span = ft
+            } else {
+                idx.bad_prompt = true
+            }
+        } else if ptag == 3 {
+            if b[vs] == 34 {
+                let (so, se, _) = scan_json_str_span(b, vs)
+                if !so {
+                    return (false, se)
+                }
+                ve = se
+                idx.seen_cwd_ok = true
+            } else {
+                let (vo, vse) = scan_json_val_checked(b, vs, 2, mut ks)
+                if !vo {
+                    return (false, vse)
+                }
+                ve = vse
+                idx.bad_new = true
+            }
+        } else if ptag == 4 {
+            let (vo, vse) = scan_json_val_checked(b, vs, 2, mut ks)
+            if !vo {
+                return (false, vse)
+            }
+            ve = vse
+            if b[vs] != 110 && b[vs] != 91 {
+                idx.bad_new = true
+            }
+        } else if ptag == 5 {
+            let (vo, vse, uok, _) = scan_and_parse_u64_val(b, vs, 2, mut ks)
+            if !vo {
+                return (false, vse)
+            }
+            ve = vse
+            if uok {
+                idx.seen_proto_ok = true
+            } else {
+                idx.bad_init = true
+            }
+        } else if ptag == 6 {
+            let (cok, cve, cschema) = scan_init_subobj_fused(b, vs, 2, 1, mut ks)
+            if !cok {
+                return (false, cve)
+            }
+            ve = cve
+            if !cschema {
+                idx.bad_init = true
+            }
+        } else if ptag == 7 {
+            let (iok, ive, ischema) = scan_init_subobj_fused(b, vs, 2, 3, mut ks)
+            if !iok {
+                return (false, ive)
+            }
+            ve = ive
+            if !ischema {
+                idx.bad_init = true
+            }
         } else {
-            ve = skip_prevalidated_val(b, vs)
+            let (vo, vse) = scan_json_val_checked(b, vs, 2, mut ks)
+            if !vo {
+                return (false, vse)
+            }
+            ve = vse
         }
         p = skip_json_ws(b, ve)
+        if p >= b.len() {
+            return (false, p)
+        }
         if b[p] == 125 {
-            break
+            unk_scope_end(unk, mut ks)
+            return (true, p + 1)
+        }
+        if b[p] != 44 {
+            return (false, p)
         }
         p += 1
     }
-    if !seen_sess || !seen_prompt || !sess_span.present || !first_text.present {
-        return (false, empty_span(), empty_span())
+}
+
+@inline
+@overflow(wrap)
+priv fn classify_root_key(b: [u8], k_s: u64, k_e: u64, k_esc: bool) -> u8 {
+    if !k_esc {
+        let ks = k_s + 1
+        let klen = (k_e - 1) - ks
+        if klen == 2 {
+            if b[ks] == 'i' && b[ks + 1] == 'd' {
+                return 2
+            }
+            return 0
+        }
+        if klen == 6 {
+            let c0 = b[ks]
+            if c0 == 'm' && b[ks + 1] == 'e' && b[ks + 2] == 't' && b[ks + 3] == 'h' && b[ks + 4] == 'o' && b[ks + 5] == 'd' {
+                return 3
+            }
+            if c0 == 'p' && b[ks + 1] == 'a' && b[ks + 2] == 'r' && b[ks + 3] == 'a' && b[ks + 4] == 'm' && b[ks + 5] == 's' {
+                return 4
+            }
+            if c0 == 'r' && b[ks + 1] == 'e' && b[ks + 2] == 's' && b[ks + 3] == 'u' && b[ks + 4] == 'l' && b[ks + 5] == 't' {
+                return 5
+            }
+            return 0
+        }
+        if klen == 7 {
+            if b[ks] == 'j' && b[ks + 1] == 's' && b[ks + 2] == 'o' && b[ks + 3] == 'n' && b[ks + 4] == 'r' && b[ks + 5] == 'p' && b[ks + 6] == 'c' {
+                return 1
+            }
+            return 0
+        }
+        if klen == 5 {
+            if b[ks] == 'e' && b[ks + 1] == 'r' && b[ks + 2] == 'r' && b[ks + 3] == 'o' && b[ks + 4] == 'r' {
+                return 6
+            }
+            return 0
+        }
+        return 0
     }
-    (true, sess_span, first_text)
+    if json_key_equals_ascii(b, k_s, k_e, b"id") {
+        return 2
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"jsonrpc") {
+        return 1
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"method") {
+        return 3
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"params") {
+        return 4
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"result") {
+        return 5
+    }
+    if json_key_equals_ascii(b, k_s, k_e, b"error") {
+        return 6
+    }
+    0
+}
+
+/// Single-pass fused RFC 8259 + RFC 3629 + 64-depth + duplicate-key + lone-surrogate validator,
+/// JSON-RPC 2.0 root indexer, and ACP v1 `params` schema/field extractor.
+@inline
+@overflow(wrap)
+priv fn validate_and_index_rpc_fused(b: [u8], mut idx: FusedRpcIndex) -> bool {
+    let start = skip_json_ws(b, 0)
+    if start >= b.len() {
+        return false
+    }
+    let ks = new_key_stack()
+    if b[start] != 123 {
+        let (ok, end_i) = scan_json_val_checked(b, start, 0, mut ks)
+        return ok && skip_json_ws(b, end_i) == b.len()
+    }
+    idx.is_object = true
+    let p = skip_json_ws(b, start + 1)
+    if p >= b.len() {
+        return false
+    }
+    if b[p] == 125 {
+        return skip_json_ws(b, p + 1) == b.len()
+    }
+    let seen_known: u8 = 0
+    let unk = unk_scope_begin(ks, p)
+    loop {
+        p = skip_json_ws(b, p)
+        let (kok, key_end, key_esc) = scan_json_str_span(b, p)
+        if !kok {
+            return false
+        }
+        let rtag = classify_root_key(b, p, key_end, key_esc)
+        if rtag != 0 {
+            let bit: u8 = 1u8 << rtag
+            if (seen_known & bit) != 0 {
+                return false
+            }
+            seen_known |= bit
+        } else if !record_unknown_key(b, mut unk, mut ks, p, key_end, key_esc) {
+            return false
+        }
+        let colon = skip_json_ws(b, key_end)
+        if colon >= b.len() || b[colon] != 58 {
+            return false
+        }
+        let val_start = skip_json_ws(b, colon + 1)
+        if val_start >= b.len() {
+            return false
+        }
+        let val_end: u64 = val_start
+        if rtag == 4 {
+            if b[val_start] == 123 {
+                let (pok, pe) = scan_params_object_fused(b, val_start, mut idx, mut ks)
+                if !pok {
+                    return false
+                }
+                val_end = pe
+            } else {
+                let (vo, ve) = scan_json_val_checked(b, val_start, 1, mut ks)
+                if !vo {
+                    return false
+                }
+                val_end = ve
+            }
+        } else if rtag == 1 {
+            if b[val_start] == 34 {
+                let (so, se, sesc) = scan_json_str_span(b, val_start)
+                if !so {
+                    return false
+                }
+                val_end = se
+                if !sesc {
+                    idx.jsonrpc_ok = (se - val_start == 5)
+                        && b[val_start + 1] == '2'
+                        && b[val_start + 2] == '.'
+                        && b[val_start + 3] == '0'
+                } else {
+                    idx.jsonrpc_ok = json_key_equals_ascii(b, val_start, se, b"2.0")
+                }
+            } else {
+                let (vo, ve) = scan_json_val_checked(b, val_start, 1, mut ks)
+                if !vo {
+                    return false
+                }
+                val_end = ve
+            }
+        } else if rtag == 2 {
+            idx.has_id_key = true
+            let (vo, ve, uok, uid) = scan_and_parse_u64_val(b, val_start, 1, mut ks)
+            if !vo {
+                return false
+            }
+            val_end = ve
+            if uok {
+                idx.id_valid_u64 = true
+                idx.id_val = uid
+            }
+        } else if rtag == 3 {
+            idx.has_method_key = true
+            if b[val_start] == 34 {
+                let (so, se, sesc) = scan_json_str_span(b, val_start)
+                if !so {
+                    return false
+                }
+                val_end = se
+                idx.method_is_str = true
+                let mspan = SpanInfo { present: true, start: val_start, end: se, has_escape: sesc }
+                idx.method_span = mspan
+                idx.mkind = classify_acp_method_pure(b, mspan)
+            } else {
+                let (vo, ve) = scan_json_val_checked(b, val_start, 1, mut ks)
+                if !vo {
+                    return false
+                }
+                val_end = ve
+            }
+        } else {
+            if rtag == 5 {
+                idx.has_result = true
+            } else if rtag == 6 {
+                idx.has_error = true
+            }
+            let (vo, ve) = scan_json_val_checked(b, val_start, 1, mut ks)
+            if !vo {
+                return false
+            }
+            val_end = ve
+        }
+        p = skip_json_ws(b, val_end)
+        if p >= b.len() {
+            return false
+        }
+        if b[p] == 125 {
+            unk_scope_end(unk, mut ks)
+            return skip_json_ws(b, p + 1) == b.len()
+        }
+        if b[p] != 44 {
+            return false
+        }
+        p += 1
+    }
+}
+
+/// Division-free small `u64` decimal writer (`0..=9999`), delegating `>= 10000` to `Bytes.push_u64`.
+@inline
+@overflow(wrap)
+priv fn push_u64_fast(mut out: std.bytes.Bytes, x: u64) {
+    if x < 10 {
+        out.push_byte((48 + x).to_u8())
+        return
+    }
+    if x < 100 {
+        let q = (x * 103) >> 10
+        let r = x - (q * 10)
+        let d: [u8; 2] = [(48 + q).to_u8(), (48 + r).to_u8()]
+        out.push_bytes(d)
+        return
+    }
+    if x < 10000 {
+        if x < 1000 {
+            let q100 = (x * 5243) >> 19
+            let rem = x - (q100 * 100)
+            let q10 = (rem * 103) >> 10
+            let r = rem - (q10 * 10)
+            let d: [u8; 3] = [(48 + q100).to_u8(), (48 + q10).to_u8(), (48 + r).to_u8()]
+            out.push_bytes(d)
+            return
+        }
+        let hi = (x * 5243) >> 19
+        let lo = x - (hi * 100)
+        let d0 = (hi * 103) >> 10
+        let d1 = hi - (d0 * 10)
+        let d2 = (lo * 103) >> 10
+        let d3 = lo - (d2 * 10)
+        let d: [u8; 4] = [(48 + d0).to_u8(), (48 + d1).to_u8(), (48 + d2).to_u8(), (48 + d3).to_u8()]
+        out.push_bytes(d)
+        return
+    }
+    out.push_u64(x)
 }
 
 fn write_error_bytes(id: u64, has_id: bool, code: RpcErrorCode, message: str, mut out: std.bytes.Bytes) {
+    out.reserve(64 + message.len())
     out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
     if has_id {
-        out.push_u64(id)
+        push_u64_fast(mut out, id)
     } else {
         out.push_str("null")
     }
@@ -1433,8 +2061,10 @@ fn write_error_bytes(id: u64, has_id: bool, code: RpcErrorCode, message: str, mu
 }
 
 fn write_method_not_found_bytes(id: u64, b: [u8], method_span: SpanInfo, mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) {
+    let mlen = method_span.end - method_span.start
+    out.reserve(96 + mlen)
     out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
-    out.push_u64(id)
+    push_u64_fast(mut out, id)
     out.push_str(",\"error\":{\"code\":-32601,\"message\":")
     if !method_span.has_escape {
         out.push_str("\"unsupported method: ")
@@ -1449,65 +2079,14 @@ fn write_method_not_found_bytes(id: u64, b: [u8], method_span: SpanInfo, mut out
     }
 }
 
-/// Match `method_span` to: 1 = `initialize`, 2 = `session/new`, 3 = `session/prompt`, 4 = `session/cancel`, 0 = unknown.
-@inline
-fn classify_acp_method(b: [u8], method_span: SpanInfo, mut scratch: std.bytes.Bytes) -> u8 {
-    if !method_span.has_escape {
-        let ms = method_span.start + 1
-        let me = method_span.end - 1
-        let mlen = me - ms
-        if mlen == 14 {
-            if std.bytes.eq(b[ms..me], b"session/prompt") {
-                return 3
-            }
-            if std.bytes.eq(b[ms..me], b"session/cancel") {
-                return 4
-            }
-            return 0
-        }
-        if mlen == 11 {
-            if std.bytes.eq(b[ms..me], b"session/new") {
-                return 2
-            }
-            return 0
-        }
-        if mlen == 10 {
-            if std.bytes.eq(b[ms..me], b"initialize") {
-                return 1
-            }
-            return 0
-        }
-        return 0
-    }
-    scratch.clear()
-    unescape_json_str_append(b, method_span.start, method_span.end, mut scratch)
-    let mv = scratch.view_of()
-    let mlen = mv.len()
-    if mlen == 14 {
-        if std.bytes.eq(mv, b"session/prompt") {
-            return 3
-        }
-        if std.bytes.eq(mv, b"session/cancel") {
-            return 4
-        }
-        return 0
-    }
-    if mlen == 11 && std.bytes.eq(mv, b"session/new") {
-        return 2
-    }
-    if mlen == 10 && std.bytes.eq(mv, b"initialize") {
-        return 1
-    }
-    0
-}
-
 /// Core zero-allocation ACP v1 JSON-RPC 2.0 router writing NDJSON replies directly into `out`.
 /// `b` must be already trimmed with `trim_bom_ws_bytes` and non-empty.
 /// Returns the number of `\n`-terminated frames appended (`0`, `1`, or `2`).
+@overflow(wrap)
 fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) -> u64 {
-    let idx = validate_and_index_rpc_object(b)
-    if !idx.syntax_ok {
-        write_error_bytes(0, false, .ParseError, "malformed RFC 8259 JSON or nesting depth > 64", mut out)
+    let idx = empty_fused_rpc_index()
+    if !validate_and_index_rpc_fused(b, mut idx) {
+        write_error_bytes(0, false, .ParseError, "malformed RFC 8259 JSON, duplicate key, lone surrogate, or nesting/key limit exceeded", mut out)
         return 1
     }
     if !idx.is_object {
@@ -1516,43 +2095,54 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
     }
     // Ignore incoming JSON-RPC 2.0 response frames (`result` or `error` without `method`)
     // BEFORE `id` parsing, preventing `-32600` ping-pong loops on `"id": null` or string IDs.
-    if !idx.method.present && (idx.has_result || idx.has_error) {
-        if json_span_equals_ascii(b, idx.jsonrpc, b"2.0") {
-            return 0
-        }
+    if !idx.has_method_key && (idx.has_result || idx.has_error) && idx.jsonrpc_ok {
+        return 0
     }
     let has_id = false
     let id_val: u64 = 0
-    if idx.id.present {
-        let (id_ok, parsed_id) = parse_u64_json_span(b, idx.id.start, idx.id.end)
-        if !id_ok {
-            write_error_bytes(0, false, .InvalidRequest, "id must be a u64 integer in blood-acp v0.2.1", mut out)
+    if idx.has_id_key {
+        if !idx.id_valid_u64 {
+            write_error_bytes(0, false, .InvalidRequest, "id must be a u64 integer in blood-acp v0.2.2", mut out)
             return 1
         }
         has_id = true
-        id_val = parsed_id
+        id_val = idx.id_val
     }
-    if !json_span_equals_ascii(b, idx.jsonrpc, b"2.0") {
+    if !idx.jsonrpc_ok {
         write_error_bytes(id_val, has_id, .InvalidRequest, "missing or invalid jsonrpc 2.0 field", mut out)
         return 1
     }
-    if !idx.method.present {
+    if !idx.has_method_key {
         write_error_bytes(id_val, has_id, .InvalidRequest, "missing required method field", mut out)
         return 1
     }
-    if b[idx.method.start] != 34 {
+    if !idx.method_is_str {
         write_error_bytes(id_val, has_id, .InvalidRequest, "method field must be a string", mut out)
         return 1
     }
-    let mkind = classify_acp_method(b, idx.method, mut scratch)
+    let mkind = idx.mkind
     if mkind == 3 {
         if !has_id {
             return 0
         }
-        let (pok, sess_span, first_text) = validate_prompt_params_bytes(b, idx.params)
-        if !pok {
+        if !idx.params_is_obj || !idx.seen_sess_ok || !idx.seen_prompt_ok || idx.bad_prompt {
             write_error_bytes(id_val, true, .InvalidParams, "invalid or missing session/prompt params", mut out)
             return 1
+        }
+        let sess_span = idx.sess_span
+        let first_text = idx.first_text_span
+        if !sess_span.has_escape && !first_text.has_escape {
+            let sess_len = sess_span.end - sess_span.start
+            let text_len = (first_text.end - 1) - (first_text.start + 1)
+            out.reserve(256 + sess_len + text_len)
+            out.push_str("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":")
+            out.push_bytes(b[sess_span.start..sess_span.end])
+            out.push_str(",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"echo(blood-acp): ")
+            out.push_bytes(b[first_text.start + 1..first_text.end - 1])
+            out.push_str("\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":")
+            push_u64_fast(mut out, id_val)
+            out.push_str(",\"result\":{\"stopReason\":\"end_turn\"}}\n")
+            return 2
         }
         out.push_str("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":")
         if !sess_span.has_escape {
@@ -1565,17 +2155,16 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
         if !first_text.has_escape {
             out.push_str(",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"echo(blood-acp): ")
             out.push_bytes(b[first_text.start + 1..first_text.end - 1])
-            out.push_str("\"}}}}\n")
+            out.push_str("\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":")
         } else {
             out.push_str(",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":")
             scratch.clear()
             scratch.push_str("echo(blood-acp): ")
             unescape_json_str_append(b, first_text.start, first_text.end, mut scratch)
             std.json.push_str_bytes(mut out, scratch.view_of())
-            out.push_str("}}}}\n")
+            out.push_str("}}}}\n{\"jsonrpc\":\"2.0\",\"id\":")
         }
-        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
-        out.push_u64(id_val)
+        push_u64_fast(mut out, id_val)
         out.push_str(",\"result\":{\"stopReason\":\"end_turn\"}}\n")
         return 2
     }
@@ -1583,12 +2172,13 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
         if !has_id {
             return 0
         }
-        if !validate_new_session_params_bytes(b, idx.params) {
+        if !idx.params_is_obj || !idx.seen_cwd_ok || idx.bad_new {
             write_error_bytes(id_val, true, .InvalidParams, "invalid or missing session/new params", mut out)
             return 1
         }
+        out.reserve(84)
         out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
-        out.push_u64(id_val)
+        push_u64_fast(mut out, id_val)
         out.push_str(",\"result\":{\"sessionId\":\"sess_blood_01\"}}\n")
         return 1
     }
@@ -1596,14 +2186,15 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
         if !has_id {
             return 0
         }
-        if !validate_initialize_params_bytes(b, idx.params) {
+        if !idx.params_is_obj || !idx.seen_proto_ok || idx.bad_init {
             write_error_bytes(id_val, true, .InvalidParams, "invalid or missing initialize params", mut out)
             return 1
         }
+        out.reserve(224 + agent_name.len() + agent_version.len())
         out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
-        out.push_u64(id_val)
+        push_u64_fast(mut out, id_val)
         out.push_str(",\"result\":{\"protocolVersion\":")
-        out.push_u64(PROTOCOL_VERSION)
+        push_u64_fast(mut out, PROTOCOL_VERSION)
         out.push_str(",\"agentCapabilities\":{\"loadSession\":false,\"promptCapabilities\":{\"image\":false,\"embeddedContext\":false}},\"agentInfo\":{\"name\":")
         std.json.push_str(mut out, agent_name)
         out.push_str(",\"version\":")
@@ -1619,7 +2210,7 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
         return 0
     }
     if has_id {
-        write_method_not_found_bytes(id_val, b, idx.method, mut out, mut scratch)
+        write_method_not_found_bytes(id_val, b, idx.method_span, mut out, mut scratch)
         return 1
     }
     0
@@ -1726,7 +2317,7 @@ fn parse_request_id(root: std.json.Cursor, raw_bytes: [u8]) -> (u64, bool) fails
     match id_field_opt {
         .Some(id_cur) => {
             let v = try { id_cur.as_u64()? } catch {
-                _ => fail .InvalidFrame { detail: "id must be a u64 integer in blood-acp v0.2.1" }
+                _ => fail .InvalidFrame { detail: "id must be a u64 integer in blood-acp v0.2.2" }
             }
             (v, true)
         }
@@ -2636,13 +3227,16 @@ pub fn send_cancel(session_id: str) -> () needs { Transport } fails { AcpError }
     Transport.send(frame)?
 }
 
+const STDIO_BUF_CAP: u64 = 65536
+const STDIO_FLUSH_HIGH_WATER: u64 = 61440
+
 @inline
 fn append_stdio_line_reply(line_bytes: [u8], mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) -> u64 {
     let (start, end) = trim_bom_ws_bytes(line_bytes)
     if start >= end {
         return 0
     }
-    let _ = write_agent_reply_bytes(line_bytes[start..end], "blood-acp-echo", "0.2.1", mut out, mut scratch)
+    let _ = write_agent_reply_bytes(line_bytes[start..end], "blood-acp-echo", SERVER_VERSION, mut out, mut scratch)
     1
 }
 
@@ -2667,12 +3261,12 @@ fn emit_line_replies(line_bytes: [u8]) -> u64 needs { std.sys.Stdio } fails { Ac
 }
 
 /// Run the echo agent incrementally over NDJSON lines read from `std.sys.Stdio`.
-/// Responds after each read batch without waiting for EOF, using a zero-copy fast path when `pending`
-/// is empty, reusable output/scratch buffers, O(N) cursor scanning, and a 1 MiB frame cap.
+/// Uses 64 KiB read/write buffers, draining all complete frames per OS read chunk into `out`
+/// and flushing at chunk completion (or 60 KiB high-water) for zero-deadlock ping-pong and fast pipelining.
 pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } {
     let pending = std.bytes.Bytes.new()
-    let chunk = std.bytes.Bytes.with_capacity(4096)
-    let out = std.bytes.Bytes.with_capacity(4096)
+    let chunk = std.bytes.Bytes.with_capacity(STDIO_BUF_CAP)
+    let out = std.bytes.Bytes.with_capacity(STDIO_BUF_CAP)
     let scratch = std.bytes.Bytes.new()
     let handled: u64 = 0
     let scan_from: u64 = 0
@@ -2708,6 +3302,9 @@ pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } 
                     fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
                 }
                 handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch)
+                if out.len() >= STDIO_FLUSH_HIGH_WATER {
+                    flush_stdio_out(mut out)?
+                }
                 line_start = nl + 1
             }
             flush_stdio_out(mut out)?
@@ -2735,6 +3332,9 @@ pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } 
                     fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
                 }
                 handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch)
+                if out.len() >= STDIO_FLUSH_HIGH_WATER {
+                    flush_stdio_out(mut out)?
+                }
                 line_start = nl + 1
                 search_at = line_start
             }
@@ -2773,7 +3373,7 @@ pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
             let seg = input[pos..nl]
             let (s, e) = trim_bom_ws_bytes(seg)
             if s < e {
-                let _ = write_agent_reply_bytes(seg[s..e], "blood-acp-wasm", "0.2.1", mut out_buf, mut scratch)
+                let _ = write_agent_reply_bytes(seg[s..e], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch)
             }
             pos = nl + 1
             if pos >= len {
@@ -2784,7 +3384,7 @@ pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
                 let tail = input[pos..len]
                 let (ts, te) = trim_bom_ws_bytes(tail)
                 if ts < te {
-                    let _ = write_agent_reply_bytes(tail[ts..te], "blood-acp-wasm", "0.2.1", mut out_buf, mut scratch)
+                    let _ = write_agent_reply_bytes(tail[ts..te], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch)
                 }
                 break
             }
@@ -2796,7 +3396,7 @@ pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
         write_error_bytes(0, false, .InvalidRequest, "empty JSON-RPC line", mut out_buf)
         return
     }
-    let _ = write_agent_reply_bytes(input[start..end], "blood-acp-wasm", "0.2.1", mut out_buf, mut scratch)
+    let _ = write_agent_reply_bytes(input[start..end], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch)
 }
 
 /// Pure Blood frame-dispatch entry returning concatenated NDJSON output (used by CLI & WASM).
@@ -3379,11 +3979,12 @@ test "escaped unicode method and params, u64::MAX vs overflow id, trailing promp
     let frac_id = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1.0,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.1")
     assert frac_id[0].contains("-32600")
 
-    // First-match duplicate key semantics: {"id":null,"id":1,...} -> -32600; {"method":null,"result":{}} -> -32600 (not ignored)
-    let dup_id = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":null,\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.1")
+    // Strict RFC 8259 duplicate-key rejection (-32700); {"method":null,"result":{}} -> -32600 (not ignored)
+    let dup_id = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":null,\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.2")
     assert dup_id.len() == 1
-    assert dup_id[0].contains("-32600")
-    let null_method_res = handle_agent_line("{\"jsonrpc\":\"2.0\",\"method\":null,\"result\":{}}", "a", "0.2.1")
+    assert dup_id[0].contains("-32700")
+    assert dup_id[0].contains("\"id\":null")
+    let null_method_res = handle_agent_line("{\"jsonrpc\":\"2.0\",\"method\":null,\"result\":{}}", "a", "0.2.2")
     assert null_method_res.len() == 1
     assert null_method_res[0].contains("-32600")
 
@@ -3462,4 +4063,206 @@ test "escaped unicode method and params, u64::MAX vs overflow id, trailing promp
     }
     let a1 = std.perf.heap_allocs()
     assert a1 == a0
+}
+
+test "v0.2.2 SERVER_VERSION, duplicate keys, lone surrogates, fused params precedence, and zero-alloc invariants" {
+    assert SERVER_VERSION == "0.2.2"
+    let init_wasm = dispatch_ndjson("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}\n")
+    assert init_wasm.contains("\"version\":\"0.2.2\"")
+
+    // 1. Duplicate keys rejected (-32700, id:null) at root, params, nested objects, \uXXXX-escaped, surrogate-pair emoji, and >20-key objects
+    let dk_root_esc = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"\\u006dethod\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.2")
+    assert dk_root_esc[0].contains("-32700")
+    assert dk_root_esc[0].contains("\"id\":null")
+
+    let dk_params = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"\\u0063wd\":\"/b\"}}", "a", "0.2.2")
+    assert dk_params[0].contains("-32700")
+
+    let dk_fs = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"readTextFile\":false}}}}", "a", "0.2.2")
+    assert dk_fs[0].contains("-32700")
+
+    let dk_blk = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s1\",\"prompt\":[{\"type\":\"text\",\"text\":\"a\",\"\\u0074ext\":\"b\"}]}}", "a", "0.2.2")
+    assert dk_blk[0].contains("-32700")
+
+    let dk_emoji = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"extra\":{\"🚀\":1,\"\\uD83D\\uDE80\":2}}}", "a", "0.2.2")
+    assert dk_emoji[0].contains("-32700")
+
+    let many_base = "\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21"
+    let many_ok = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":9999,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${many_base}}}}", "a", "0.2.2")
+    assert many_ok[0].contains("\"id\":9999")
+    assert many_ok[0].contains("\"sessionId\":\"sess_blood_01\"")
+
+    let many_dup_late = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${many_base},\"k19\":99}}}", "a", "0.2.2")
+    assert many_dup_late[0].contains("-32700")
+
+    let many_dup_early = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${many_base},\"\\u006b0\":99}}}", "a", "0.2.2")
+    assert many_dup_early[0].contains("-32700")
+
+    // 2. Lone UTF-16 surrogates (\uD800..\uDFFF) and raw CESU-8 UTF-8 surrogates rejected (-32700)
+    let ls_high_eof = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"\\uD800\"}}", "a", "0.2.2")
+    assert ls_high_eof[0].contains("-32700")
+
+    let ls_high_ascii = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"\\uD800x\"}}", "a", "0.2.2")
+    assert ls_high_ascii[0].contains("-32700")
+
+    let ls_two_high = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"\\uD800\\uDBFF\"}}", "a", "0.2.2")
+    assert ls_two_high[0].contains("-32700")
+
+    let ls_low = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"\\uDC00\"}}", "a", "0.2.2")
+    assert ls_low[0].contains("-32700")
+
+    let ls_in_skipped = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"extra\":\"\\udead\"}}", "a", "0.2.2")
+    assert ls_in_skipped[0].contains("-32700")
+
+    let raw_cesu8 = std.bytes.Bytes.new()
+    raw_cesu8.push_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"")
+    raw_cesu8.push_byte(0xED)
+    raw_cesu8.push_byte(0xA0)
+    raw_cesu8.push_byte(0x80)
+    raw_cesu8.push_str("\"}}\n")
+    let cesu_out = std.bytes.Bytes.new()
+    dispatch_ndjson_bytes(raw_cesu8.view_of(), mut cesu_out)
+    assert cesu_out.to_str()?.contains("-32700")
+
+    // Typed decode_* APIs also reject duplicate keys and lone surrogates via ensure_valid_json_object
+    let typed_dup_caught = try {
+        let _ = decode_new_session_request("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"cwd\":\"/b\"}}")?
+        false
+    } catch {
+        AcpError.BadJson { .. } => true,
+        e => fail e,
+    }
+    assert typed_dup_caught
+
+    let typed_surr_caught = try {
+        let _ = decode_new_session_request("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":\"\\uD83D\"}}")?
+        false
+    } catch {
+        AcpError.BadJson { .. } => true,
+        e => fail e,
+    }
+    assert typed_surr_caught
+
+    // 3. Fused params key-order independence & JSON-RPC 2.0 error precedence (-32700 > -32600 > -32601 > -32602)
+    // params BEFORE method and id (including cross-method field `"prompt": 123` on `initialize`)
+    let rev_init = handle_agent_line("{\"params\":{\"prompt\":123,\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true}}},\"method\":\"initialize\",\"id\":321,\"jsonrpc\":\"2.0\"}", "a", "0.2.2")
+    assert rev_init[0].contains("\"id\":321")
+    assert rev_init[0].contains("\"protocolVersion\":1")
+
+    let rev_prompt = handle_agent_line("{\"params\":{\"prompt\":[{\"text\":\"rev-ok\",\"type\":\"text\"}],\"sessionId\":\"s_rev\"},\"id\":789,\"method\":\"session/prompt\",\"jsonrpc\":\"2.0\"}", "a", "0.2.2")
+    assert rev_prompt.len() == 2
+    assert rev_prompt[0].contains("echo(blood-acp): rev-ok")
+    assert rev_prompt[1].contains("\"id\":789")
+
+    // Bad params (-32602) + trailing syntax error -> MUST be -32700
+    let prec_syntax = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"params\":{\"cwd\":123},\"bad\":}", "a", "0.2.2")
+    assert prec_syntax[0].contains("-32700")
+
+    // Bad params (-32602) + non-u64 id -> MUST be -32600
+    let prec_id = handle_agent_line("{\"params\":{\"cwd\":123},\"jsonrpc\":\"2.0\",\"id\":\"str_id\",\"method\":\"session/new\"}", "a", "0.2.2")
+    assert prec_id[0].contains("-32600")
+    assert prec_id[0].contains("\"id\":null")
+
+    // Bad params for initialize/prompt on unknown method -> MUST be -32601
+    let prec_unk = handle_agent_line("{\"params\":{\"cwd\":123,\"prompt\":456},\"jsonrpc\":\"2.0\",\"id\":88,\"method\":\"custom/ping\"}", "a", "0.2.2")
+    assert prec_unk[0].contains("-32601")
+    assert prec_unk[0].contains("\"id\":88")
+
+    // 4. Depth 64 valid vs Depth 65 rejected (-32700) inside fused prompt[0] and clientCapabilities.fs
+    let open60 = ""
+    let close60 = ""
+    let di: u64 = 0
+    while di < 60 {
+        open60 = "${open60}["
+        close60 = "${close60}]"
+        di += 1
+    }
+    // Root { (1) + params { (2) + prompt [ (3) + block { (4) + 60 nested [ = 64 containers -> valid!
+    let p_d64 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":64,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s\",\"prompt\":[{\"type\":\"text\",\"text\":\"d64\",\"x\":${open60}1${close60}}]}}", "a", "0.2.2")
+    assert p_d64.len() == 2
+    assert p_d64[1].contains("\"id\":64")
+    // +1 container = 65 -> rejected (-32700)
+    let p_d65 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":65,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s\",\"prompt\":[{\"type\":\"text\",\"text\":\"d65\",\"x\":[${open60}1${close60}]}]}}", "a", "0.2.2")
+    assert p_d65.len() == 1
+    assert p_d65[0].contains("-32700")
+
+    // Root { (1) + params { (2) + clientCapabilities { (3) + fs { (4) + 60 nested [ = 64 containers -> valid!
+    let fs_d64 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":64,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"x\":${open60}1${close60}}}}}", "a", "0.2.2")
+    assert fs_d64[0].contains("\"protocolVersion\":1")
+    let fs_d65 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":65,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"fs\":{\"readTextFile\":true,\"x\":[${open60}1${close60}]}}}}", "a", "0.2.2")
+    assert fs_d65[0].contains("-32700")
+
+    // 5. Zero heap allocations across escaped keys, >20 keys, and depth-64 frames
+    let z_esc: [u8] = "{\"\\u006asonrpc\":\"2.0\",\"\\u0069d\":1234,\"\\u006dethod\":\"session/new\",\"\\u0070arams\":{\"\\u0063wd\":\"/tmp\"}}\n"
+    let z_many_str = "{\"jsonrpc\":\"2.0\",\"id\":999,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${many_base}}}}\n"
+    let z_many: [u8] = z_many_str
+    let z_out = std.bytes.Bytes.with_capacity(512)
+    dispatch_ndjson_bytes(z_esc, mut z_out)
+    let h0 = std.perf.heap_allocs()
+    let zi: u64 = 0
+    while zi < 16 {
+        z_out.clear()
+        dispatch_ndjson_bytes(z_esc, mut z_out)
+        z_out.clear()
+        dispatch_ndjson_bytes(z_many, mut z_out)
+        zi += 1
+    }
+    assert std.perf.heap_allocs() == h0
+
+    // 6. Many-key DoS bound: <= 256 unknown keys accepted, > 256 rejected fast as -32700
+    let k200 = ""
+    let ki: u64 = 0
+    while ki < 200 {
+        if ki > 0 {
+            k200 = "${k200},"
+        }
+        k200 = "${k200}\"k${ki}\":1"
+        ki += 1
+    }
+    let ok200 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":200,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200}}}}", "a", "0.2.2")
+    assert ok200.len() == 1
+    assert ok200[0].contains("\"id\":200")
+    let k300 = k200.clone()
+    while ki < 300 {
+        k300 = "${k300},\"k${ki}\":1"
+        ki += 1
+    }
+    let rej300 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":300,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k300}}}}", "a", "0.2.2")
+    assert rej300.len() == 1
+    assert rej300[0].contains("-32700")
+
+    // 7. Nested large-first-value, active overflow cap, and overflow duplicate detection
+    // (a) Large value first across 12 nested levels (valid JSON; previously quadratic re-walk -> now linear and accepted)
+    let nested_first = "{\"leaf\":1}"
+    let ni: u64 = 0
+    while ni < 12 {
+        nested_first = "{\"big\":${nested_first},${k200}}"
+        ni += 1
+    }
+    let ok_nested_first = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":301,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"n\":${nested_first}}}", "a", "0.2.2")
+    assert ok_nested_first.len() == 1
+    assert ok_nested_first[0].contains("\"id\":301")
+
+    // (b) Large value last: 5 levels * 200 keys = 1000 open keys -> accepted; 6 levels = 1200 > 1024 active overflow cap -> rejected (-32700)
+    let nested_last5 = "{\"leaf\":1}"
+    let nl: u64 = 0
+    while nl < 5 {
+        nested_last5 = "{${k200},\"big\":${nested_last5}}"
+        nl += 1
+    }
+    let ok_last5 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":302,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"n\":${nested_last5}}}", "a", "0.2.2")
+    assert ok_last5.len() == 1
+    assert ok_last5[0].contains("\"id\":302")
+    let nested_last6 = "{${k200},\"big\":${nested_last5}}"
+    let rej_last6 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":303,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"n\":${nested_last6}}}", "a", "0.2.2")
+    assert rej_last6.len() == 1
+    assert rej_last6[0].contains("-32700")
+
+    // (c) Overflow duplicates past 24-slot inline cache: plain and \uXXXX-escaped keys rejected (-32700)
+    let ov_dup_plain = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":304,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200},\"k150\":2}}}", "a", "0.2.2")
+    assert ov_dup_plain.len() == 1
+    assert ov_dup_plain[0].contains("-32700")
+    let ov_dup_esc = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":305,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200},\"\\u006b150\":2}}}", "a", "0.2.2")
+    assert ov_dup_esc.len() == 1
+    assert ov_dup_esc[0].contains("-32700")
 }
