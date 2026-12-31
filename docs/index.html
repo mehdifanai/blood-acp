@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>blood-acp — Agent Client Protocol SDK &amp; Live Blood WASM Playground</title>
-  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 framing, string &amp; numeric IDs, session/load, authenticate, resource_link, algebraic-effect Transport boundaries, and a zero-import WebAssembly playground." />
-  <meta property="og:title" content="blood-acp v0.3.0 — Pure Blood ACP v1 SDK &amp; WASM Playground" />
-  <meta property="og:description" content="Pure-Blood ACP v1 SDK: string &amp; numeric IDs, session/load &amp; authenticate codecs, resource_link, tool_call/plan updates, 0-import WASM, and 69/69 live stdio conformance." />
+  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 framing, compile-time algebraic-effect capability sandboxing (FsReadCap, FsWriteCap, TerminalCap), Zed/Neovim/OpenCode stdio configs, and a zero-import WebAssembly playground." />
+  <meta property="og:title" content="blood-acp v0.4.0 — Pure Blood ACP v1 SDK &amp; Effect-Sandboxed WASM Playground" />
+  <meta property="og:description" content="Pure-Blood ACP v1 SDK: compile-time FsReadCap/FsWriteCap/TerminalCap effect sandboxing, Zed/Neovim/OpenCode configs, 0-import WASM, and 18/18 Blood + 69/69 conformance + 8/8 editor stdio tests." />
   <meta property="og:image" content="https://blood-acp.pages.dev/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -20,7 +20,7 @@
           <path fill-rule="evenodd" d="M 29.86 5.23 A 2.49 2.49 0 0 1 34.14 5.23 L 48.93 30.42 A 19.64 19.64 0 1 1 15.07 30.42 Z M 19.57 38.25 L 24.05 33.77 L 34.98 33.77 L 34.98 28.8 L 44.43 38.25 Z M 44.43 41.97 L 39.95 46.45 L 29.02 46.45 L 29.02 51.42 L 19.57 41.97 Z" />
         </svg>
         <span class="brand-name">blood-acp</span>
-        <span class="badge">v0.3.0 · Blood 0.0.28</span>
+        <span class="badge">v0.4.0 · Blood 0.0.28</span>
       </div>
       <nav class="nav" aria-label="Primary">
         <a href="#playground">Playground</a>
@@ -37,13 +37,13 @@
     <section class="intro">
       <h1>Agent Client Protocol v1 in Blood</h1>
       <p class="lead">
-        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">v0.2.3 bench: 82.3 ns/iter</span>, <span class="stamp">24.9 KiB br WASM</span>, <span class="stamp">0 host imports</span>) with client I/O decoupled behind an algebraic-effect <code>service Transport</code> boundary.
+        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">v0.2.3 bench: 82.3 ns/iter</span>, <span class="stamp">40.8 KiB br WASM</span>, <span class="stamp">0 host imports</span>) with transport I/O and host permissions enforced by Blood algebraic effects (<code>Transport</code>, <code>FsReadCap</code>, <code>FsWriteCap</code>, <code>TerminalCap</code>).
       </p>
       <div class="meta-row">
         <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
-        <span class="meta-item">Binary: <strong>86.1 KiB raw · 30.9 KiB gzip · 24.9 KiB br</strong></span>
-        <span class="meta-item">Protocol: <strong>string &amp; u64 IDs · session/load &amp; authenticate codecs · resource_link</strong></span>
-        <span class="meta-item">Tests: <strong>17/17 Blood + 69/69 live stdio conformance</strong></span>
+        <span class="meta-item">Binary: <strong>115.9 KiB raw · 48.2 KiB gzip · 40.8 KiB br</strong></span>
+        <span class="meta-item">Effects: <strong>Transport · FsReadCap · FsWriteCap · TerminalCap</strong></span>
+        <span class="meta-item">Tests: <strong>18/18 Blood + 69/69 conformance + 8/8 editor stdio</strong></span>
       </div>
       <div class="quickstart-bar">
         <code id="cli-snippet" class="quickstart-code">blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood</code>
@@ -64,8 +64,18 @@
       </div>
 
       <p class="section-note" id="layer-note">
-        Every click invokes the exported <code>acp_dispatch(inPtr, inLen, outPtr, outCap)</code> C-ABI function inside <code>blood_acp.wasm</code> directly in your browser. Zero backend calls.
+        Every click invokes <code>acp_dispatch_sandbox(inPtr, inLen, capsMask, outPtr, outCap)</code> inside <code>blood_acp.wasm</code> directly in your browser. Toggle host capability layers below to watch Blood deny or grant <code>fs/*</code> and <code>terminal/*</code> reverse callbacks at runtime.
       </p>
+
+      <div class="sandbox-bar" role="group" aria-label="Compile-time effect capability sandbox">
+        <span class="sandbox-label">Effect sandbox (<code>capsMask = <span id="caps-mask-label">1</span></code>):</span>
+        <div class="sandbox-toggles">
+          <button type="button" class="cap-toggle active" data-cap="1" aria-pressed="true">FsReadCap: ON</button>
+          <button type="button" class="cap-toggle" data-cap="2" aria-pressed="false">FsWriteCap: OFF</button>
+          <button type="button" class="cap-toggle" data-cap="4" aria-pressed="false">TerminalCap: OFF</button>
+        </div>
+        <span class="mono-dim sandbox-hint">Denied caps &rarr; <code>-32601</code></span>
+      </div>
 
       <div class="presets" role="group" aria-label="ACP v1 frame presets">
         <button type="button" class="preset active" data-preset="initialize">initialize</button>
@@ -74,6 +84,9 @@
         <button type="button" class="preset" data-preset="authenticate">authenticate</button>
         <button type="button" class="preset" data-preset="session_prompt">session/prompt</button>
         <button type="button" class="preset" data-preset="resource_link">resource_link</button>
+        <button type="button" class="preset" data-preset="fs_read">fs/read_text_file</button>
+        <button type="button" class="preset" data-preset="fs_write">fs/write_text_file</button>
+        <button type="button" class="preset" data-preset="terminal_create">terminal/create</button>
         <button type="button" class="preset" data-preset="session_cancel">session/cancel</button>
         <button type="button" class="preset" data-preset="unknown_method">unknown method</button>
         <button type="button" class="preset" data-preset="malformed">malformed JSON</button>
@@ -136,7 +149,7 @@
         <button id="bench-btn" class="btn-primary" type="button">Run Live Browser Benchmark</button>
       </div>
       <p class="section-note" id="bench-note">
-        <code>v0.2.3</code> cross-OS benchmark baseline (<code>57/57</code> conformant, <code>0</code> steady-state allocs) vs C++20, Rust, TypeScript &amp; Python; click the button to benchmark live <code>v0.3.0</code> WASM in this tab. <a href="https://github.com/mehdifanai/blood-acp/blob/main/bench/README.md" target="_blank" rel="noopener">Full cross-OS methodology &rarr;</a>
+        <code>v0.2.3</code> cross-OS benchmark baseline (<code>57/57</code> conformant, <code>0</code> steady-state allocs) vs C++20, Rust, TypeScript &amp; Python; click the button to benchmark live <code>v0.4.0</code> WASM in this tab. <a href="https://github.com/mehdifanai/blood-acp/blob/main/bench/README.md" target="_blank" rel="noopener">Full cross-OS methodology &rarr;</a>
       </p>
 
       <div class="bench-strip">
@@ -145,8 +158,8 @@
           <span class="bench-lbl">Windows blood bench (1,714 MB/s · 88.1 ns macOS)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">24.9 <em>KiB</em></span>
-          <span class="bench-lbl">v0.3.0 Brotli WASM (0 imports · 23.4 KiB in v0.2.3)</span>
+          <span class="bench-val">40.8 <em>KiB</em></span>
+          <span class="bench-lbl">v0.4.0 Brotli WASM (0 imports · 2 exports · --opt z)</span>
         </div>
         <div class="bench-stat">
           <span class="bench-val">3.53 <em>ms</em></span>
@@ -159,30 +172,30 @@
       </div>
 
       <div class="bench-bars" id="bench-bars">
+        <div class="bench-row" data-bench="session_cancel">
+          <span class="bench-method">session/cancel</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
+          <span class="bench-num"><strong>1,467,287</strong>/s · 0.5 µs p50</span>
+        </div>
         <div class="bench-row" data-bench="malformed">
           <span class="bench-method">malformed (-32700)</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
-          <span class="bench-num"><strong>1,589,977</strong>/s · 0.5 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 84%"></div></div>
+          <span class="bench-num"><strong>1,237,088</strong>/s · 0.6 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_new">
           <span class="bench-method">session/new</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 92%"></div></div>
-          <span class="bench-num"><strong>1,467,761</strong>/s · 0.6 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 74%"></div></div>
+          <span class="bench-num"><strong>1,085,175</strong>/s · 0.7 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_prompt">
           <span class="bench-method">session/prompt</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 74%"></div></div>
-          <span class="bench-num"><strong>1,183,460</strong>/s · 0.7 µs p50</span>
-        </div>
-        <div class="bench-row" data-bench="session_cancel">
-          <span class="bench-method">session/cancel</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 71%"></div></div>
-          <span class="bench-num"><strong>1,128,019</strong>/s · 0.5 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 64%"></div></div>
+          <span class="bench-num"><strong>945,037</strong>/s · 0.8 µs p50</span>
         </div>
         <div class="bench-row" data-bench="initialize">
           <span class="bench-method">initialize</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 64%"></div></div>
-          <span class="bench-num"><strong>1,012,023</strong>/s · 0.8 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 42%"></div></div>
+          <span class="bench-num"><strong>610,393</strong>/s · 1.2 µs p50</span>
         </div>
       </div>
 
@@ -194,14 +207,14 @@
 
     <section id="effects" class="section">
       <div class="section-head">
-        <h2>Algebraic-Effect Transport &amp; Zero-Import WASM</h2>
+        <h2>Algebraic-Effect Transport, Capability Sandboxing &amp; WASM</h2>
         <button id="copy-embed-btn" class="btn-ghost" type="button">Copy JS embed</button>
       </div>
       <p class="section-note">
-        The same <code>client_initialize</code>, <code>client_new_session</code>, and <code>client_send_prompt</code> logic runs unmodified over stdin/stdout in production and over pure in-memory layers in <code>blood test</code>—while <code>blood_acp.wasm</code> drops into any JS runtime with zero imports.
+        Blood tracks both transport I/O (<code>needs { Transport }</code>) and reverse host capabilities (<code>needs { FsReadCap, FsWriteCap, TerminalCap }</code>) in the type system: a read-only agent simply cannot type-check a call to <code>FsWriteCap</code> or <code>TerminalCap</code>, while <code>blood_acp.wasm</code> exposes both <code>acp_dispatch</code> and <code>acp_dispatch_sandbox</code> with zero host imports.
       </p>
 
-      <div class="svg-frame" role="img" aria-label="Diagram showing ACP client handlers calling service Transport, backed by StdioTransport, MockTransport, or a custom Transport layer.">
+      <div class="svg-frame" role="img" aria-label="Diagram showing ACP client and agent handlers calling algebraic-effect Transport and capability services (FsReadCap, FsWriteCap, TerminalCap), backed by StdioTransport, Denied*Cap, or SandboxMock*Cap layers.">
         <svg viewBox="0 0 880 210" width="100%" xmlns="http://www.w3.org/2000/svg">
           <defs>
             <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -209,41 +222,43 @@
             </pattern>
           </defs>
           <rect x="20" y="55" width="210" height="100" rx="6" fill="var(--surface-2)" stroke="var(--rule)" />
-          <text x="125" y="92" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="14" font-weight="600">ACP v1 Client</text>
-          <text x="125" y="116" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="12">initialize / session/*</text>
-          <text x="125" y="136" text-anchor="middle" fill="var(--accent)" font-family="ui-monospace, Consolas, monospace" font-size="11">needs { Transport }</text>
+          <text x="125" y="90" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="14" font-weight="600">ACP v1 Handlers</text>
+          <text x="125" y="114" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="11.5">session/* · fs/* · terminal/*</text>
+          <text x="125" y="136" text-anchor="middle" fill="var(--accent)" font-family="ui-monospace, Consolas, monospace" font-size="11">needs { Transport, *Cap }</text>
 
           <line x1="230" y1="105" x2="310" y2="105" stroke="var(--accent)" stroke-width="1.5" />
           <polygon points="310,105 302,100 302,110" fill="var(--accent)" />
 
-          <rect x="310" y="45" width="220" height="120" rx="6" fill="url(#hatch)" stroke="var(--accent)" stroke-dasharray="4 3" />
-          <rect x="322" y="57" width="196" height="96" rx="4" fill="var(--bg)" stroke="var(--rule)" />
-          <text x="420" y="95" text-anchor="middle" fill="var(--accent)" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="600">service Transport</text>
-          <text x="420" y="118" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="12">send(frame: str)</text>
-          <text x="420" y="138" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="12">recv() -&gt; str</text>
+          <rect x="310" y="42" width="220" height="126" rx="6" fill="url(#hatch)" stroke="var(--accent)" stroke-dasharray="4 3" />
+          <rect x="322" y="54" width="196" height="102" rx="4" fill="var(--bg)" stroke="var(--rule)" />
+          <text x="420" y="84" text-anchor="middle" fill="var(--accent)" font-family="ui-monospace, Consolas, monospace" font-size="12.5" font-weight="600">Effect Services</text>
+          <text x="420" y="106" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="11.5">Transport (send / recv)</text>
+          <text x="420" y="126" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="11.5">FsReadCap · FsWriteCap</text>
+          <text x="420" y="144" text-anchor="middle" fill="var(--muted)" font-family="ui-monospace, Consolas, monospace" font-size="11.5">TerminalCap</text>
 
           <line x1="530" y1="80" x2="620" y2="45" stroke="var(--muted)" stroke-width="1.25" />
           <line x1="530" y1="105" x2="620" y2="105" stroke="var(--muted)" stroke-width="1.25" />
           <line x1="530" y1="130" x2="620" y2="165" stroke="var(--muted)" stroke-width="1.25" />
 
           <rect x="620" y="20" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--rule)" />
-          <text x="740" y="48" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">StdioTransport (Host NDJSON)</text>
+          <text x="740" y="48" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="11.5">StdioTransport (Zed / Neovim)</text>
 
           <rect x="620" y="82" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--rule)" />
-          <text x="740" y="110" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">Mock*Transport (blood test)</text>
+          <text x="740" y="110" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="11.5">Denied*Cap (-32601 fail-closed)</text>
 
           <rect x="620" y="144" width="240" height="46" rx="6" fill="var(--surface-2)" stroke="var(--accent)" />
-          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="12">CustomTransport (user layer)</text>
+          <text x="740" y="172" text-anchor="middle" fill="var(--fg)" font-family="ui-monospace, Consolas, monospace" font-size="11.5">SandboxMock* / Custom Layers</text>
         </svg>
       </div>
 
       <pre id="embed-snippet" class="embed-box"><code>const { instance } = await WebAssembly.instantiateStreaming(fetch("blood_acp.wasm"), {});
 instance.exports.__wasm_call_ctors?.();
-const { memory, blood_alloc, blood_free, acp_dispatch } = instance.exports;
-const input = new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}');
+const { memory, blood_alloc, blood_free, acp_dispatch_sandbox } = instance.exports;
+const input = new TextEncoder().encode('{"jsonrpc":"2.0","id":"fs-1","method":"fs/read_text_file","params":{"sessionId":"s1","path":"/workspace/lib.blood"}}');
 const inPtr = blood_alloc(input.length, 16) &gt;&gt;&gt; 0, outPtr = blood_alloc(4096, 16) &gt;&gt;&gt; 0;
 new Uint8Array(memory.buffer).set(input, inPtr);
-const n = acp_dispatch(inPtr, input.length, outPtr, 4096);
+// capsMask bits: 1 = FsReadCap, 2 = FsWriteCap, 4 = TerminalCap (1 =&gt; read-only sandbox)
+const n = acp_dispatch_sandbox(inPtr, input.length, 1, outPtr, 4096);
 if (n &lt; 0) throw new Error(`output buffer too small (need ${-n} bytes)`);
 console.log(new TextDecoder().decode(new Uint8Array(memory.buffer, outPtr, n)));
 blood_free(inPtr, input.length); blood_free(outPtr, 4096);</code></pre>
@@ -259,7 +274,7 @@ blood_free(inPtr, input.length); blood_free(outPtr, 4096);</code></pre>
             <tr>
               <th>Method</th>
               <th>Wire Direction</th>
-              <th>Status (v0.3.0)</th>
+              <th>Status (v0.4.0)</th>
               <th>Notes</th>
             </tr>
           </thead>
@@ -309,8 +324,8 @@ blood_free(inPtr, input.length); blood_free(outPtr, 4096);</code></pre>
             <tr>
               <td data-label="Method"><code>fs/*</code>, <code>terminal/*</code> callbacks</td>
               <td data-label="Direction">Agent &rarr; Client</td>
-              <td data-label="Status"><span class="pill-pending">planned (v0.4)</span></td>
-              <td data-label="Notes">Compile-time effect-capability sandboxing (<code>needs { FsCap, TerminalCap }</code>)</td>
+              <td data-label="Status"><span class="pill-ok">implemented</span></td>
+              <td data-label="Notes">Compile-time algebraic-effect sandboxing (<code>FsReadCap</code>, <code>FsWriteCap</code>, <code>TerminalCap</code>); <code>Denied*Cap</code> maps to <code>-32601</code>, <code>SandboxMock*Cap</code> + <code>acp_dispatch_sandbox</code></td>
             </tr>
           </tbody>
         </table>

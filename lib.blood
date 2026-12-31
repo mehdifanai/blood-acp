@@ -1,7 +1,7 @@
 namespace blood_acp
 
 pub const PROTOCOL_VERSION: u64 = 1
-pub const SERVER_VERSION: str = "0.3.0"
+pub const SERVER_VERSION: str = "0.4.0"
 
 @derive(Copy, Show)
 pub enum RpcErrorCode {
@@ -33,6 +33,7 @@ pub enum AcpError {
     MethodMismatch { expected: str, got: str },
     TransportClosed,
     Remote { code: i64, message: str },
+    CapabilityDenied { capability: str, method: str },
 }
 
 @derive(Copy, Show)
@@ -818,6 +819,7 @@ fn acp_error_detail(err: AcpError) -> str {
         .MethodMismatch { expected, got } => "expected ${expected}, got ${got}",
         .TransportClosed => "transport closed",
         .Remote { message, .. } => message.clone(),
+        .CapabilityDenied { capability, method } => "capability denied: ${capability} (${method})",
     }
 }
 
@@ -2514,7 +2516,7 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
     let has_id = false
     if idx.has_id_key {
         if !idx.id_valid_u64 && !idx.id_is_str {
-            write_error_bytes(0, false, .InvalidRequest, "id must be a u64 integer or string in blood-acp v0.3.0", mut out)
+            write_error_bytes(0, false, .InvalidRequest, "id must be a u64 integer or string in blood-acp v0.4.0", mut out)
             return 1
         }
         has_id = true
@@ -4794,10 +4796,10 @@ test "escaped unicode method and params, u64::MAX vs overflow id, trailing promp
     assert a1 == a0
 }
 
-test "v0.3.0 SERVER_VERSION, duplicate keys, lone surrogates, fused params precedence, and zero-alloc invariants" {
-    assert SERVER_VERSION == "0.3.0"
+test "v0.4.0 SERVER_VERSION, duplicate keys, lone surrogates, fused params precedence, and zero-alloc invariants" {
+    assert SERVER_VERSION == "0.4.0"
     let init_wasm = dispatch_ndjson("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}\n")
-    assert init_wasm.contains("\"version\":\"0.3.0\"")
+    assert init_wasm.contains("\"version\":\"0.4.0\"")
     assert init_wasm.contains("\"loadSession\":false")
     assert init_wasm.contains("\"authMethods\":[]")
 
@@ -5238,4 +5240,830 @@ test "v0.3.0 string IDs, echo agent capabilities, ACP v1 SDK codecs, tool_call a
     assert pl.contains("\"sessionUpdate\":\"plan\"")
     assert pl.contains("\"content\":\"Parse frame\"")
     assert pl.contains("\"status\":\"in_progress\"")
+}
+
+// ============================================================================
+// v0.4.0: Compile-Time Algebraic-Effect Capability Sandboxing (ACP v1 Reverse RPCs)
+// ============================================================================
+
+pub const CAP_FS_READ: u32 = 1
+pub const CAP_FS_WRITE: u32 = 2
+pub const CAP_TERMINAL: u32 = 4
+pub const CAP_ALL: u32 = 7
+
+@derive(Show)
+pub struct FsReadTextFileParams {
+    pub session_id: str,
+    pub path: str,
+    pub has_line: bool,
+    pub line: u64,
+    pub has_limit: bool,
+    pub limit: u64,
+}
+
+@derive(Show)
+pub struct FsWriteTextFileParams {
+    pub session_id: str,
+    pub path: str,
+    pub content: str,
+}
+
+@derive(Show)
+pub struct TerminalCreateParams {
+    pub session_id: str,
+    pub command: str,
+    pub args: Vec<str>,
+    pub cwd: str,
+}
+
+@derive(Show)
+pub struct TerminalRefParams {
+    pub session_id: str,
+    pub terminal_id: str,
+}
+
+@derive(Show)
+pub struct TerminalOutputResult {
+    pub output: str,
+    pub truncated: bool,
+    pub has_exit_code: bool,
+    pub exit_code: i64,
+}
+
+/// Compile-time algebraic effect for ACP v1 `fs/read_text_file`.
+pub service FsReadCap {
+    fn read_text_file(session_id: str, path: str) -> str fails { AcpError }
+}
+
+/// Compile-time algebraic effect for ACP v1 `fs/write_text_file`.
+pub service FsWriteCap {
+    fn write_text_file(session_id: str, path: str, content: str) -> () fails { AcpError }
+}
+
+/// Compile-time algebraic effect for ACP v1 `terminal/*` callbacks.
+pub service TerminalCap {
+    fn create_terminal(session_id: str, command: str) -> str fails { AcpError }
+    fn terminal_output(session_id: str, terminal_id: str) -> TerminalOutputResult fails { AcpError }
+    fn wait_for_exit(session_id: str, terminal_id: str) -> i64 fails { AcpError }
+    fn kill_terminal(session_id: str, terminal_id: str) -> () fails { AcpError }
+    fn release_terminal(session_id: str, terminal_id: str) -> () fails { AcpError }
+}
+
+pub layer DeniedFsReadCap: FsReadCap {
+    fn read_text_file(_session_id: str, _path: str) -> str fails { AcpError } {
+        fail .CapabilityDenied { capability: "FsReadCap", method: "fs/read_text_file" }
+    }
+}
+
+pub layer DeniedFsWriteCap: FsWriteCap {
+    fn write_text_file(_session_id: str, _path: str, _content: str) -> () fails { AcpError } {
+        fail .CapabilityDenied { capability: "FsWriteCap", method: "fs/write_text_file" }
+    }
+}
+
+pub layer DeniedTerminalCap: TerminalCap {
+    fn create_terminal(_session_id: str, _command: str) -> str fails { AcpError } {
+        fail .CapabilityDenied { capability: "TerminalCap", method: "terminal/create" }
+    }
+    fn terminal_output(_session_id: str, _terminal_id: str) -> TerminalOutputResult fails { AcpError } {
+        fail .CapabilityDenied { capability: "TerminalCap", method: "terminal/output" }
+    }
+    fn wait_for_exit(_session_id: str, _terminal_id: str) -> i64 fails { AcpError } {
+        fail .CapabilityDenied { capability: "TerminalCap", method: "terminal/wait_for_exit" }
+    }
+    fn kill_terminal(_session_id: str, _terminal_id: str) -> () fails { AcpError } {
+        fail .CapabilityDenied { capability: "TerminalCap", method: "terminal/kill" }
+    }
+    fn release_terminal(_session_id: str, _terminal_id: str) -> () fails { AcpError } {
+        fail .CapabilityDenied { capability: "TerminalCap", method: "terminal/release" }
+    }
+}
+
+/// Deterministic in-memory mock layer for sandboxed `fs/read_text_file` demos and tests (zero host I/O).
+pub layer SandboxMockFsReadCap: FsReadCap {
+    fn read_text_file(session_id: str, path: str) -> str fails { AcpError } {
+        "// sandbox(blood-acp) read_text_file: ${path} (session ${session_id})\n"
+    }
+}
+
+/// Deterministic in-memory mock layer for sandboxed `fs/write_text_file` demos and tests (zero host I/O).
+pub layer SandboxMockFsWriteCap: FsWriteCap {
+    fn write_text_file(_session_id: str, _path: str, _content: str) -> () fails { AcpError } {
+        ()
+    }
+}
+
+/// Deterministic in-memory mock layer for sandboxed `terminal/*` demos and tests (zero host exec).
+pub layer SandboxMockTerminalCap: TerminalCap {
+    fn create_terminal(_session_id: str, _command: str) -> str fails { AcpError } {
+        "term_blood_01"
+    }
+    fn terminal_output(_session_id: str, terminal_id: str) -> TerminalOutputResult fails { AcpError } {
+        TerminalOutputResult {
+            output: "sandbox(blood-acp): ${terminal_id} exited cleanly\n",
+            truncated: false,
+            has_exit_code: true,
+            exit_code: 0,
+        }
+    }
+    fn wait_for_exit(_session_id: str, _terminal_id: str) -> i64 fails { AcpError } {
+        0
+    }
+    fn kill_terminal(_session_id: str, _terminal_id: str) -> () fails { AcpError } {
+        ()
+    }
+    fn release_terminal(_session_id: str, _terminal_id: str) -> () fails { AcpError } {
+        ()
+    }
+}
+
+/// Decode ACP v1 reverse `fs/read_text_file` request (supports u64 and string RequestId).
+pub fn decode_fs_read_text_file_request(line: str) -> (DecodedEnvelope, FsReadTextFileParams) fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let buf = std.bytes.of_str(trimmed)
+    ensure_valid_json_object(buf.view_of())?
+    let root = std.json.Cursor.new(buf.view_of())
+    let env = parse_envelope_from_cursor(root, buf.view_of())?
+    if !has_request_id(env.request_id) {
+        fail .InvalidFrame { detail: "fs/read_text_file requires a u64 or string id" }
+    }
+    if env.method != "fs/read_text_file" {
+        fail .MethodMismatch { expected: "fs/read_text_file", got: env.method }
+    }
+    let p = try { root.field("params")? } catch { _ => fail .BadJson { detail: "missing or invalid params object" } }
+    let session_id = try { p.field("sessionId")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid sessionId (str)" }
+    }
+    let path = try { p.field("path")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid path (str)" }
+    }
+    if session_id.is_empty() || !is_abs_path_str(path) {
+        fail .InvalidFrame { detail: "fs/read_text_file requires non-empty sessionId and absolute path" }
+    }
+    let has_line = false
+    let line_num: u64 = 0
+    match try { p.opt_field("line")? } catch { _ => fail .BadJson { detail: "invalid line field" } } {
+        .Some(lc) => {
+            line_num = try { lc.as_u64()? } catch { _ => fail .BadJson { detail: "line must be u64" } }
+            has_line = true
+        }
+        .None => {}
+    }
+    let has_limit = false
+    let limit_num: u64 = 0
+    match try { p.opt_field("limit")? } catch { _ => fail .BadJson { detail: "invalid limit field" } } {
+        .Some(lmc) => {
+            limit_num = try { lmc.as_u64()? } catch { _ => fail .BadJson { detail: "limit must be u64" } }
+            has_limit = true
+        }
+        .None => {}
+    }
+    (env, FsReadTextFileParams { session_id, path, has_line, line: line_num, has_limit, limit: limit_num })
+}
+
+/// Decode ACP v1 reverse `fs/write_text_file` request (supports u64 and string RequestId).
+pub fn decode_fs_write_text_file_request(line: str) -> (DecodedEnvelope, FsWriteTextFileParams) fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let buf = std.bytes.of_str(trimmed)
+    ensure_valid_json_object(buf.view_of())?
+    let root = std.json.Cursor.new(buf.view_of())
+    let env = parse_envelope_from_cursor(root, buf.view_of())?
+    if !has_request_id(env.request_id) {
+        fail .InvalidFrame { detail: "fs/write_text_file requires a u64 or string id" }
+    }
+    if env.method != "fs/write_text_file" {
+        fail .MethodMismatch { expected: "fs/write_text_file", got: env.method }
+    }
+    let p = try { root.field("params")? } catch { _ => fail .BadJson { detail: "missing or invalid params object" } }
+    let session_id = try { p.field("sessionId")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid sessionId (str)" }
+    }
+    let path = try { p.field("path")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid path (str)" }
+    }
+    let content = try { p.field("content")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid content (str)" }
+    }
+    if session_id.is_empty() || !is_abs_path_str(path) {
+        fail .InvalidFrame { detail: "fs/write_text_file requires non-empty sessionId and absolute path" }
+    }
+    (env, FsWriteTextFileParams { session_id, path, content })
+}
+
+/// Decode ACP v1 reverse `terminal/create` request (supports u64 and string RequestId).
+pub fn decode_terminal_create_request(line: str) -> (DecodedEnvelope, TerminalCreateParams) fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let buf = std.bytes.of_str(trimmed)
+    ensure_valid_json_object(buf.view_of())?
+    let root = std.json.Cursor.new(buf.view_of())
+    let env = parse_envelope_from_cursor(root, buf.view_of())?
+    if !has_request_id(env.request_id) {
+        fail .InvalidFrame { detail: "terminal/create requires a u64 or string id" }
+    }
+    if env.method != "terminal/create" {
+        fail .MethodMismatch { expected: "terminal/create", got: env.method }
+    }
+    let p = try { root.field("params")? } catch { _ => fail .BadJson { detail: "missing or invalid params object" } }
+    let session_id = try { p.field("sessionId")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid sessionId (str)" }
+    }
+    let command = try { p.field("command")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid command (str)" }
+    }
+    if session_id.is_empty() || command.is_empty() {
+        fail .InvalidFrame { detail: "terminal/create requires non-empty sessionId and command" }
+    }
+    let args: Vec<str> = []
+    match try { p.opt_field("args")? } catch { _ => fail .BadJson { detail: "invalid args array" } } {
+        .Some(arr_ro) => {
+            let arr = arr_ro
+            loop {
+                match try { arr.next_elem()? } catch { _ => fail .BadJson { detail: "invalid args element" } } {
+                    .Some(item) => {
+                        let a = try { item.as_str()? } catch { _ => fail .BadJson { detail: "args elements must be strings" } }
+                        args.push(a)
+                    }
+                    .None => { break }
+                }
+            }
+        }
+        .None => {}
+    }
+    let cwd = ""
+    match try { p.opt_field("cwd")? } catch { _ => fail .BadJson { detail: "invalid cwd field" } } {
+        .Some(cc) => {
+            cwd = try { cc.as_str()? } catch { _ => fail .BadJson { detail: "cwd must be a string" } }
+            if !cwd.is_empty() && !is_abs_path_str(cwd) {
+                fail .InvalidFrame { detail: "terminal/create cwd must be an absolute path when provided" }
+            }
+        }
+        .None => {}
+    }
+    (env, TerminalCreateParams { session_id, command, args, cwd })
+}
+
+/// Decode ACP v1 reverse `terminal/output`, `terminal/wait_for_exit`, `terminal/kill`, or `terminal/release` request.
+pub fn decode_terminal_ref_request(line: str, expected_method: str) -> (DecodedEnvelope, TerminalRefParams) fails { AcpError } {
+    let trimmed = strip_bom_trim(line)
+    if trimmed.is_empty() {
+        fail .InvalidFrame { detail: "empty JSON-RPC line" }
+    }
+    let buf = std.bytes.of_str(trimmed)
+    ensure_valid_json_object(buf.view_of())?
+    let root = std.json.Cursor.new(buf.view_of())
+    let env = parse_envelope_from_cursor(root, buf.view_of())?
+    if !has_request_id(env.request_id) {
+        fail .InvalidFrame { detail: "${expected_method} requires a u64 or string id" }
+    }
+    if env.method != expected_method {
+        fail .MethodMismatch { expected: expected_method.clone(), got: env.method }
+    }
+    let p = try { root.field("params")? } catch { _ => fail .BadJson { detail: "missing or invalid params object" } }
+    let session_id = try { p.field("sessionId")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid sessionId (str)" }
+    }
+    let terminal_id = try { p.field("terminalId")?.as_str()? } catch {
+        _ => fail .BadJson { detail: "missing or invalid terminalId (str)" }
+    }
+    if session_id.is_empty() || terminal_id.is_empty() {
+        fail .InvalidFrame { detail: "${expected_method} requires non-empty sessionId and terminalId" }
+    }
+    (env, TerminalRefParams { session_id, terminal_id })
+}
+
+/// Encode ACP v1 `fs/read_text_file` result frame (`{ content }`). Rejects `RequestId.None`.
+pub fn encode_fs_read_text_file_result_id(id: RequestId, content: str) -> str fails { AcpError } {
+    let w = std.json.Writer.new()
+    match id {
+        .None => fail .InvalidFrame { detail: "cannot encode fs/read_text_file result for notification" }
+        .Num(v) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_u64("id", v)
+                obj.field_object("result", |mut r| {
+                    r.field_str("content", content.clone())
+                })
+            })
+        }
+        .Str(s) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_str("id", s)
+                obj.field_object("result", |mut r| {
+                    r.field_str("content", content.clone())
+                })
+            })
+        }
+    }
+    w.newline()
+    w.finish()
+}
+
+/// Encode ACP v1 `terminal/create` result frame (`{ terminalId }`). Rejects `RequestId.None`.
+pub fn encode_terminal_create_result_id(id: RequestId, terminal_id: str) -> str fails { AcpError } {
+    let w = std.json.Writer.new()
+    match id {
+        .None => fail .InvalidFrame { detail: "cannot encode terminal/create result for notification" }
+        .Num(v) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_u64("id", v)
+                obj.field_object("result", |mut r| {
+                    r.field_str("terminalId", terminal_id.clone())
+                })
+            })
+        }
+        .Str(s) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_str("id", s)
+                obj.field_object("result", |mut r| {
+                    r.field_str("terminalId", terminal_id.clone())
+                })
+            })
+        }
+    }
+    w.newline()
+    w.finish()
+}
+
+/// Encode ACP v1 `terminal/output` result frame (`{ output, truncated, exitStatus? }`). Rejects `RequestId.None`.
+pub fn encode_terminal_output_result_id(id: RequestId, res: TerminalOutputResult) -> str fails { AcpError } {
+    let w = std.json.Writer.new()
+    match id {
+        .None => fail .InvalidFrame { detail: "cannot encode terminal/output result for notification" }
+        .Num(v) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_u64("id", v)
+                obj.field_object("result", |mut r| {
+                    r.field_str("output", res.output.clone())
+                    r.field_bool("truncated", res.truncated)
+                    if res.has_exit_code {
+                        r.field_object("exitStatus", |mut st| {
+                            st.field_i64("exitCode", res.exit_code)
+                        })
+                    }
+                })
+            })
+        }
+        .Str(s) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_str("id", s)
+                obj.field_object("result", |mut r| {
+                    r.field_str("output", res.output.clone())
+                    r.field_bool("truncated", res.truncated)
+                    if res.has_exit_code {
+                        r.field_object("exitStatus", |mut st| {
+                            st.field_i64("exitCode", res.exit_code)
+                        })
+                    }
+                })
+            })
+        }
+    }
+    w.newline()
+    w.finish()
+}
+
+/// Encode ACP v1 `terminal/wait_for_exit` result frame (`{ exitCode }`). Rejects `RequestId.None`.
+pub fn encode_terminal_wait_result_id(id: RequestId, exit_code: i64) -> str fails { AcpError } {
+    let w = std.json.Writer.new()
+    match id {
+        .None => fail .InvalidFrame { detail: "cannot encode terminal/wait_for_exit result for notification" }
+        .Num(v) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_u64("id", v)
+                obj.field_object("result", |mut r| {
+                    r.field_i64("exitCode", exit_code)
+                })
+            })
+        }
+        .Str(s) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_str("id", s)
+                obj.field_object("result", |mut r| {
+                    r.field_i64("exitCode", exit_code)
+                })
+            })
+        }
+    }
+    w.newline()
+    w.finish()
+}
+
+fn is_reverse_callback_method(m: str) -> bool {
+    m == "fs/read_text_file"
+        || m == "fs/write_text_file"
+        || m == "terminal/create"
+        || m == "terminal/output"
+        || m == "terminal/wait_for_exit"
+        || m == "terminal/kill"
+        || m == "terminal/release"
+}
+
+fn map_reverse_error(id: RequestId, err: AcpError) -> str {
+    match err {
+        .CapabilityDenied { capability, method } => {
+            encode_error_id(id, .MethodNotFound, "capability denied by Blood effect sandbox: ${capability} required for ${method}")
+        }
+        .BadJson { detail } => encode_error_id(id, .InvalidParams, detail)
+        .InvalidFrame { detail } => encode_error_id(id, .InvalidParams, detail)
+        .MethodMismatch { expected, got } => encode_error_id(id, .MethodNotFound, "expected ${expected}, got ${got}")
+        .Remote { code: _, message } => encode_error_id(id, .InternalError, message)
+        .TransportClosed => encode_error_id(id, .InternalError, "transport closed")
+    }
+}
+
+/// Dispatch a single ACP v1 reverse Agent->Client callback (`fs/*`, `terminal/*`) through Blood
+/// algebraic-effect host capabilities (`FsReadCap`, `FsWriteCap`, `TerminalCap`).
+/// Denied capabilities map to ACP v1 `-32601`; notifications without `id` stay silent (`""`).
+pub fn handle_reverse_callback_line(line: str) -> str needs { FsReadCap, FsWriteCap, TerminalCap } {
+    let env_opt: Option<DecodedEnvelope> = try {
+        let e = decode_envelope(line)?
+        .Some(e)
+    } catch {
+        _ => .None
+    }
+    let env = match env_opt {
+        .Some(e) => e
+        .None => return encode_error_id(.None, .InvalidRequest, "invalid JSON-RPC 2.0 reverse callback frame")
+    }
+    if !has_request_id(env.request_id) {
+        return ""
+    }
+    let req_id = env.request_id
+    if env.method == "fs/read_text_file" {
+        return try {
+            let (e2, params) = decode_fs_read_text_file_request(line)?
+            let content = FsReadCap.read_text_file(params.session_id, params.path)?
+            encode_fs_read_text_file_result_id(e2.request_id, content)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "fs/write_text_file" {
+        return try {
+            let (e2, params) = decode_fs_write_text_file_request(line)?
+            FsWriteCap.write_text_file(params.session_id, params.path, params.content)?
+            encode_empty_result_id(e2.request_id)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/create" {
+        return try {
+            let (e2, params) = decode_terminal_create_request(line)?
+            let term_id = TerminalCap.create_terminal(params.session_id, params.command)?
+            encode_terminal_create_result_id(e2.request_id, term_id)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/output" {
+        return try {
+            let (e2, params) = decode_terminal_ref_request(line, "terminal/output")?
+            let res = TerminalCap.terminal_output(params.session_id, params.terminal_id)?
+            encode_terminal_output_result_id(e2.request_id, res)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/wait_for_exit" {
+        return try {
+            let (e2, params) = decode_terminal_ref_request(line, "terminal/wait_for_exit")?
+            let code = TerminalCap.wait_for_exit(params.session_id, params.terminal_id)?
+            encode_terminal_wait_result_id(e2.request_id, code)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/kill" {
+        return try {
+            let (e2, params) = decode_terminal_ref_request(line, "terminal/kill")?
+            TerminalCap.kill_terminal(params.session_id, params.terminal_id)?
+            encode_empty_result_id(e2.request_id)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/release" {
+        return try {
+            let (e2, params) = decode_terminal_ref_request(line, "terminal/release")?
+            TerminalCap.release_terminal(params.session_id, params.terminal_id)?
+            encode_empty_result_id(e2.request_id)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    encode_error_id(req_id, .MethodNotFound, "unsupported reverse callback: ${env.method}")
+}
+
+priv fn run_fs_read_masked(allow: bool, session_id: str, path: str) -> str fails { AcpError } {
+    if allow {
+        return provide { SandboxMockFsReadCap } {
+            FsReadCap.read_text_file(session_id, path)?
+        }
+    }
+    provide { DeniedFsReadCap } {
+        FsReadCap.read_text_file(session_id, path)?
+    }
+}
+
+priv fn run_fs_write_masked(allow: bool, session_id: str, path: str, content: str) -> () fails { AcpError } {
+    if allow {
+        return provide { SandboxMockFsWriteCap } {
+            FsWriteCap.write_text_file(session_id, path, content)?
+        }
+    }
+    provide { DeniedFsWriteCap } {
+        FsWriteCap.write_text_file(session_id, path, content)?
+    }
+}
+
+priv fn run_term_create_masked(allow: bool, session_id: str, command: str) -> str fails { AcpError } {
+    if allow {
+        return provide { SandboxMockTerminalCap } {
+            TerminalCap.create_terminal(session_id, command)?
+        }
+    }
+    provide { DeniedTerminalCap } {
+        TerminalCap.create_terminal(session_id, command)?
+    }
+}
+
+priv fn run_term_output_masked(allow: bool, session_id: str, terminal_id: str) -> TerminalOutputResult fails { AcpError } {
+    if allow {
+        return provide { SandboxMockTerminalCap } {
+            TerminalCap.terminal_output(session_id, terminal_id)?
+        }
+    }
+    provide { DeniedTerminalCap } {
+        TerminalCap.terminal_output(session_id, terminal_id)?
+    }
+}
+
+priv fn run_term_wait_masked(allow: bool, session_id: str, terminal_id: str) -> i64 fails { AcpError } {
+    if allow {
+        return provide { SandboxMockTerminalCap } {
+            TerminalCap.wait_for_exit(session_id, terminal_id)?
+        }
+    }
+    provide { DeniedTerminalCap } {
+        TerminalCap.wait_for_exit(session_id, terminal_id)?
+    }
+}
+
+priv fn run_term_kill_masked(allow: bool, session_id: str, terminal_id: str) -> () fails { AcpError } {
+    if allow {
+        return provide { SandboxMockTerminalCap } {
+            TerminalCap.kill_terminal(session_id, terminal_id)?
+        }
+    }
+    provide { DeniedTerminalCap } {
+        TerminalCap.kill_terminal(session_id, terminal_id)?
+    }
+}
+
+priv fn run_term_release_masked(allow: bool, session_id: str, terminal_id: str) -> () fails { AcpError } {
+    if allow {
+        return provide { SandboxMockTerminalCap } {
+            TerminalCap.release_terminal(session_id, terminal_id)?
+        }
+    }
+    provide { DeniedTerminalCap } {
+        TerminalCap.release_terminal(session_id, terminal_id)?
+    }
+}
+
+priv fn dispatch_reverse_with_mask(line: str, caps_mask: u32) -> str {
+    let allow_read = (caps_mask & CAP_FS_READ) != 0
+    let allow_write = (caps_mask & CAP_FS_WRITE) != 0
+    let allow_term = (caps_mask & CAP_TERMINAL) != 0
+    let env_opt: Option<DecodedEnvelope> = try {
+        let e = decode_envelope(line)?
+        .Some(e)
+    } catch {
+        _ => .None
+    }
+    let env = match env_opt {
+        .Some(e) => e
+        .None => return encode_error_id(.None, .InvalidRequest, "invalid JSON-RPC 2.0 reverse callback frame")
+    }
+    if !has_request_id(env.request_id) {
+        return ""
+    }
+    let req_id = env.request_id
+    if env.method == "fs/read_text_file" {
+        return try {
+            let (e2, params) = decode_fs_read_text_file_request(line)?
+            let content = run_fs_read_masked(allow_read, params.session_id, params.path)?
+            encode_fs_read_text_file_result_id(e2.request_id, content)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "fs/write_text_file" {
+        return try {
+            let (e2, params) = decode_fs_write_text_file_request(line)?
+            run_fs_write_masked(allow_write, params.session_id, params.path, params.content)?
+            encode_empty_result_id(e2.request_id)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/create" {
+        return try {
+            let (e2, params) = decode_terminal_create_request(line)?
+            let term_id = run_term_create_masked(allow_term, params.session_id, params.command)?
+            encode_terminal_create_result_id(e2.request_id, term_id)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/output" {
+        return try {
+            let (e2, params) = decode_terminal_ref_request(line, "terminal/output")?
+            let res = run_term_output_masked(allow_term, params.session_id, params.terminal_id)?
+            encode_terminal_output_result_id(e2.request_id, res)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/wait_for_exit" {
+        return try {
+            let (e2, params) = decode_terminal_ref_request(line, "terminal/wait_for_exit")?
+            let code = run_term_wait_masked(allow_term, params.session_id, params.terminal_id)?
+            encode_terminal_wait_result_id(e2.request_id, code)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/kill" {
+        return try {
+            let (e2, params) = decode_terminal_ref_request(line, "terminal/kill")?
+            run_term_kill_masked(allow_term, params.session_id, params.terminal_id)?
+            encode_empty_result_id(e2.request_id)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    if env.method == "terminal/release" {
+        return try {
+            let (e2, params) = decode_terminal_ref_request(line, "terminal/release")?
+            run_term_release_masked(allow_term, params.session_id, params.terminal_id)?
+            encode_empty_result_id(e2.request_id)?
+        } catch {
+            e => map_reverse_error(req_id, e)
+        }
+    }
+    encode_error_id(req_id, .MethodNotFound, "unsupported reverse callback: ${env.method}")
+}
+
+priv fn dispatch_sandboxed_segment(seg: [u8], caps_mask: u32, mut out_buf: std.bytes.Bytes, mut scratch: std.bytes.Bytes, mut ks: KeyStack) {
+    let (s, e) = trim_bom_ws_bytes(seg)
+    if s >= e {
+        return
+    }
+    let slice = seg[s..e]
+    let is_rev = false
+    let line_str = try {
+        let txt = std.text.from_utf8_slice(slice)?
+        let env = decode_envelope(txt)?
+        if is_reverse_callback_method(env.method) {
+            is_rev = true
+        }
+        txt
+    } catch {
+        _ => ""
+    }
+    if is_rev {
+        let reply = dispatch_reverse_with_mask(line_str, caps_mask)
+        if !reply.is_empty() {
+            out_buf.push_str(reply)
+        }
+        return
+    }
+    let _ = write_agent_reply_bytes(slice, "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch, mut ks)
+}
+
+/// NDJSON dispatcher supporting both standard ACP v1 client->agent frames (zero-alloc fused path)
+/// and reverse Agent->Client `fs/*` & `terminal/*` callbacks sandboxed behind Blood `provide { ... }` layers.
+pub fn dispatch_sandboxed_ndjson_bytes(input: [u8], caps_mask: u32, mut out_buf: std.bytes.Bytes) {
+    let scratch = std.bytes.Bytes.new()
+    let ks = new_key_stack()
+    let len = input.len()
+    let first_nl = std.bytes.find_byte(input, 0, len, '\n')
+    if first_nl < len {
+        let pos: u64 = 0
+        let nl = first_nl
+        loop {
+            dispatch_sandboxed_segment(input[pos..nl], caps_mask, mut out_buf, mut scratch, mut ks)
+            pos = nl + 1
+            if pos >= len {
+                break
+            }
+            nl = std.bytes.find_byte(input, pos, len, '\n')
+            if nl >= len {
+                dispatch_sandboxed_segment(input[pos..len], caps_mask, mut out_buf, mut scratch, mut ks)
+                break
+            }
+        }
+        return
+    }
+    let (start, end) = trim_bom_ws_bytes(input)
+    if start >= end {
+        write_error_bytes(0, false, .InvalidRequest, "empty JSON-RPC line", mut out_buf)
+        return
+    }
+    dispatch_sandboxed_segment(input[start..end], caps_mask, mut out_buf, mut scratch, mut ks)
+}
+
+/// Example compile-time restricted helper: requires ONLY `FsReadCap` (cannot invoke `FsWriteCap` or `TerminalCap`).
+fn sandbox_read_only_inspect(session_id: str, path: str) -> str needs { FsReadCap } fails { AcpError } {
+    FsReadCap.read_text_file(session_id, path)?
+}
+
+test "v0.4.0 compile-time effect-capability sandboxing (FsReadCap, FsWriteCap, TerminalCap)" {
+    // 1. Read-only helper compiles with ONLY FsReadCap; denied layer fails deterministically
+    let ro_ok = provide { SandboxMockFsReadCap } {
+        sandbox_read_only_inspect("sess_ro", "/workspace/lib.blood")?
+    }
+    assert ro_ok.contains("/workspace/lib.blood")
+
+    let ro_denied = provide { DeniedFsReadCap } {
+        try {
+            let _ = sandbox_read_only_inspect("sess_ro", "/workspace/secret.txt")?
+            false
+        } catch {
+            AcpError.CapabilityDenied { capability, method } => capability == "FsReadCap" && method == "fs/read_text_file"
+            _ => false
+        }
+    }
+    assert ro_denied
+
+    // 2. All 3 capability gates enforced independently across caps_mask bit combinations
+    let read_req = "{\"jsonrpc\":\"2.0\",\"id\":\"fs-r-1\",\"method\":\"fs/read_text_file\",\"params\":{\"sessionId\":\"s1\",\"path\":\"/workspace/lib.blood\",\"line\":1,\"limit\":50}}"
+    let write_req = "{\"jsonrpc\":\"2.0\",\"id\":\"fs-w-1\",\"method\":\"fs/write_text_file\",\"params\":{\"sessionId\":\"s1\",\"path\":\"/workspace/out.txt\",\"content\":\"hello\"}}"
+    let term_create_req = "{\"jsonrpc\":\"2.0\",\"id\":401,\"method\":\"terminal/create\",\"params\":{\"sessionId\":\"s1\",\"command\":\"blood\",\"args\":[\"test\"],\"cwd\":\"/workspace\"}}"
+    let term_out_req = "{\"jsonrpc\":\"2.0\",\"id\":\"t-out\",\"method\":\"terminal/output\",\"params\":{\"sessionId\":\"s1\",\"terminalId\":\"term_blood_01\"}}"
+    let term_wait_req = "{\"jsonrpc\":\"2.0\",\"id\":402,\"method\":\"terminal/wait_for_exit\",\"params\":{\"sessionId\":\"s1\",\"terminalId\":\"term_blood_01\"}}"
+    let term_kill_req = "{\"jsonrpc\":\"2.0\",\"id\":\"t-kill\",\"method\":\"terminal/kill\",\"params\":{\"sessionId\":\"s1\",\"terminalId\":\"term_blood_01\"}}"
+    let term_rel_req = "{\"jsonrpc\":\"2.0\",\"id\":\"t-rel\",\"method\":\"terminal/release\",\"params\":{\"sessionId\":\"s1\",\"terminalId\":\"term_blood_01\"}}"
+
+    // Read-only mask (CAP_FS_READ): read succeeds, write & terminal denied with -32601
+    let buf_ro = std.bytes.Bytes.new()
+    dispatch_sandboxed_ndjson_bytes(read_req, CAP_FS_READ, mut buf_ro)
+    let out_ro = buf_ro.into_str_lossy()
+    assert out_ro.contains("\"id\":\"fs-r-1\"") && out_ro.contains("\"content\":")
+
+    let buf_w_deny = std.bytes.Bytes.new()
+    dispatch_sandboxed_ndjson_bytes(write_req, CAP_FS_READ, mut buf_w_deny)
+    let out_w_deny = buf_w_deny.into_str_lossy()
+    assert out_w_deny.contains("\"id\":\"fs-w-1\"") && out_w_deny.contains("-32601") && out_w_deny.contains("FsWriteCap")
+
+    let buf_t_deny = std.bytes.Bytes.new()
+    dispatch_sandboxed_ndjson_bytes(term_create_req, CAP_FS_READ | CAP_FS_WRITE, mut buf_t_deny)
+    let out_t_deny = buf_t_deny.into_str_lossy()
+    assert out_t_deny.contains("\"id\":401") && out_t_deny.contains("-32601") && out_t_deny.contains("TerminalCap")
+
+    // Full mask (CAP_ALL): write & all terminal/* callbacks succeed
+    let buf_all = std.bytes.Bytes.new()
+    let batch = "${write_req}\n${term_create_req}\n${term_out_req}\n${term_wait_req}\n${term_kill_req}\n${term_rel_req}\n"
+    dispatch_sandboxed_ndjson_bytes(batch, CAP_ALL, mut buf_all)
+    let out_all = buf_all.into_str_lossy()
+    assert out_all.contains("\"id\":\"fs-w-1\",\"result\":{}")
+    assert out_all.contains("\"id\":401,\"result\":{\"terminalId\":\"term_blood_01\"}")
+    assert out_all.contains("\"id\":\"t-out\"") && out_all.contains("\"truncated\":false") && out_all.contains("\"exitCode\":0")
+    assert out_all.contains("\"id\":402,\"result\":{\"exitCode\":0}")
+    assert out_all.contains("\"id\":\"t-kill\",\"result\":{}")
+    assert out_all.contains("\"id\":\"t-rel\",\"result\":{}")
+
+    // Zero-caps mask (0): read denied, standard initialize still works on fused hot path
+    let buf_none = std.bytes.Bytes.new()
+    dispatch_sandboxed_ndjson_bytes("${read_req}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}\n", 0, mut buf_none)
+    let out_none = buf_none.into_str_lossy()
+    assert out_none.contains("\"id\":\"fs-r-1\"") && out_none.contains("-32601") && out_none.contains("FsReadCap")
+    assert out_none.contains("\"id\":1") && out_none.contains("\"protocolVersion\":1")
+
+    // Negative checks: relative path -> -32602; empty command -> -32602; notification without id -> silent
+    let buf_bad = std.bytes.Bytes.new()
+    let bad_batch = "{\"jsonrpc\":\"2.0\",\"id\":\"rel-1\",\"method\":\"fs/read_text_file\",\"params\":{\"sessionId\":\"s1\",\"path\":\"relative.txt\"}}\n{\"jsonrpc\":\"2.0\",\"id\":\"cmd-1\",\"method\":\"terminal/create\",\"params\":{\"sessionId\":\"s1\",\"command\":\"\"}}\n{\"jsonrpc\":\"2.0\",\"method\":\"fs/write_text_file\",\"params\":{\"sessionId\":\"s1\",\"path\":\"/a\",\"content\":\"x\"}}\n"
+    dispatch_sandboxed_ndjson_bytes(bad_batch, CAP_ALL, mut buf_bad)
+    let out_bad = buf_bad.into_str_lossy()
+    assert out_bad.contains("\"id\":\"rel-1\"") && out_bad.contains("-32602")
+    assert out_bad.contains("\"id\":\"cmd-1\"") && out_bad.contains("-32602")
+    assert !out_bad.contains("\"/a\"")
 }

@@ -216,6 +216,54 @@ code { font-family: var(--mono); font-size: 0.88em; }
 .seg-btn.active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
+.sandbox-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.sandbox-label {
+  font-size: 0.84rem;
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.sandbox-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cap-toggle {
+  background: transparent;
+  border: 1px solid var(--rule);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out), color 140ms var(--ease-out), background 140ms var(--ease-out), transform 90ms var(--ease-out);
+}
+.cap-toggle:hover { color: var(--fg); border-color: var(--muted); }
+.cap-toggle:active { transform: translateY(1px); }
+.cap-toggle.active {
+  border-color: var(--ok);
+  color: var(--ok);
+  background: var(--ok-bg);
+  font-weight: 600;
+}
+.cap-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sandbox-hint { font-size: 0.78rem; }
+
 .presets {
   display: flex;
   flex-wrap: wrap;

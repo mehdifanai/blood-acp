@@ -19,12 +19,13 @@ blood bench
 blood build --release --opt 3 --lto full -o bench/echo_agent_blood examples/echo_agent.blood
 node bench/conformance.mjs --peer blood=./bench/echo_agent_blood
 node bench/conformance_v030.mjs --bin ./bench/echo_agent_blood
-blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
+node examples/editors/verify_editor_stdio.mjs --bin ./bench/echo_agent_blood
+blood build --release --opt z --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 node bench/bench_wasm.mjs docs/blood_acp.wasm 2000
 ```
 
-## Roadmap Priorities (`v0.4.0`)
-- Typed reverse Agent→Client effect handlers with compile-time capability sandboxing (`fs/*`, `terminal/*`).
+## Roadmap Priorities (`v0.5.0`)
+- Path-jailed OS file/terminal capability layers (`OsFsReadCap`, `OsFsWriteCap`, `OsTerminalCap`) built on the `v0.4.0` algebraic-effect interfaces.
 - Signed `i64` JSON-RPC request IDs alongside `u64` and `str` IDs.
 - Linux CI peer benchmarks adding Go and the official `agent-client-protocol` Rust crate (`tokio` + `serde_json`).
 

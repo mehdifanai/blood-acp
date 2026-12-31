@@ -1,0 +1,11 @@
+{
+  "acp": {
+    "agents": {
+      "blood-acp": {
+        "transport": "stdio",
+        "command": "/absolute/path/to/blood-acp/echo_agent",
+        "args": []
+      }
+    }
+  }
+}
