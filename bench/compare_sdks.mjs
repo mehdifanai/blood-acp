@@ -236,11 +236,13 @@ function benchStdioRtt(label, cmd, args, cwd, iterations = 1000) {
   });
 }
 
-const pkgBlood = fs.existsSync(path.join(root, "package.blood"))
-  ? fs.readFileSync(path.join(root, "package.blood"), "utf8")
-  : "";
-const pkgVerMatch = pkgBlood.match(/version\s*=\s*"([^"]+)"/);
-const pkgVersion = pkgVerMatch ? pkgVerMatch[1] : "dev";
+const pkgBloodPath = path.join(root, "package.blood");
+const pkgBlood = fs.readFileSync(pkgBloodPath, "utf8");
+const pkgVerMatch = pkgBlood.match(/^\s*version\s*[:=]\s*"([^"]+)"/m);
+if (!pkgVerMatch) {
+  throw new Error(`Could not parse package version from ${pkgBloodPath}`);
+}
+const pkgVersion = pkgVerMatch[1];
 
 const targets = [];
 const bloodBin = path.join(binDir, `echo_agent_blood${ext}`);
