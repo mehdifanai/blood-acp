@@ -29,6 +29,30 @@ const PRESETS = {
     null,
     2
   ),
+  session_load: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "load-req-1",
+      method: "session/load",
+      params: {
+        sessionId: "sess_blood_01",
+        cwd: "/workspace/demo",
+        mcpServers: [],
+      },
+    },
+    null,
+    2
+  ),
+  authenticate: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "auth-req-1",
+      method: "authenticate",
+      params: { methodId: "token" },
+    },
+    null,
+    2
+  ),
   session_prompt: JSON.stringify(
     {
       jsonrpc: "2.0",
@@ -37,6 +61,25 @@ const PRESETS = {
       params: {
         sessionId: "sess_blood_01",
         prompt: [{ type: "text", text: "ping from Blood WASM" }],
+      },
+    },
+    null,
+    2
+  ),
+  resource_link: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "res-req-1",
+      method: "session/prompt",
+      params: {
+        sessionId: "sess_blood_01",
+        prompt: [
+          {
+            type: "resource_link",
+            uri: "file:///workspace/lib.blood",
+            name: "lib.blood",
+          },
+        ],
       },
     },
     null,
@@ -54,9 +97,9 @@ const PRESETS = {
   unknown_method: JSON.stringify(
     {
       jsonrpc: "2.0",
-      id: 9,
-      method: "session/load",
-      params: { sessionId: "sess_blood_01" },
+      id: "unk-9",
+      method: "workspace/unknown",
+      params: {},
     },
     null,
     2
@@ -165,7 +208,42 @@ function formatNdjson(raw) {
     .join("\n\n");
 }
 
+function normalizeNdjsonInput(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    JSON.parse(trimmed);
+    return trimmed.replace(/\r?\n/g, " ");
+  } catch {}
+  const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length >= 2) {
+    let anyCompleteJsonLine = false;
+    for (const line of lines) {
+      if (line.startsWith("{") && line.endsWith("}")) {
+        try {
+          JSON.parse(line);
+          anyCompleteJsonLine = true;
+          break;
+        } catch {}
+      }
+    }
+    if (anyCompleteJsonLine) {
+      return lines.join("\n");
+    }
+  }
+  return trimmed.replace(/\r?\n/g, " ");
+}
+
 function detectMethod(raw) {
+  const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length >= 2) {
+    try {
+      const last = JSON.parse(lines[lines.length - 1]);
+      if (typeof last.method === "string") {
+        return `${last.method} (${lines.length}-line batch)`;
+      }
+    } catch {}
+  }
   try {
     const obj = JSON.parse(raw);
     return typeof obj.method === "string" ? obj.method : "(no method)";
@@ -203,6 +281,7 @@ function summarizeReply(raw) {
   const lines = raw.trim() ? raw.trim().split("\n") : [];
   if (lines.length === 0) return "notification: no response frame";
   if (lines.length === 2) return "streamed session/update + end_turn";
+  if (lines.length > 2) return `${lines.length} NDJSON frames dispatched`;
   try {
     const obj = JSON.parse(lines[0]);
     if (obj && obj.error && typeof obj.error.code === "number") {
@@ -215,7 +294,7 @@ function summarizeReply(raw) {
 }
 
 function runDispatch() {
-  const compact = inputEl.value.replace(/\r?\n/g, " ").trim();
+  const compact = normalizeNdjsonInput(inputEl.value);
   const method = detectMethod(compact);
   if (!wasmModule || !wasmInstance) {
     outputEl.textContent = "WASM module is not loaded yet. Wait for status 'ready'.";
