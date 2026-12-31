@@ -1184,74 +1184,6 @@ fn unescape_json_str_append(b: [u8], quote_start: u64, after_quote: u64, mut dst
     }
 }
 
-@overflow(wrap)
-priv fn skip_prevalidated_str(b: [u8], quote_start: u64) -> (u64, bool) {
-    let n = b.len()
-    let stop = std.json.stop_at(b, quote_start + 1)
-    if stop < n && b[stop] == 34 {
-        return (stop + 1, false)
-    }
-    let i = stop
-    let has_esc = false
-    while i < n {
-        let c = b[i]
-        if c == 34 {
-            return (i + 1, has_esc)
-        }
-        if c == 92 {
-            has_esc = true
-            i += 2
-            continue
-        }
-        i += 1
-        if i < n && b[i] >= 32 && b[i] < 128 && b[i] != 34 && b[i] != 92 {
-            i = std.json.stop_at(b, i)
-        }
-    }
-    (n, has_esc)
-}
-
-@overflow(wrap)
-priv fn skip_prevalidated_val(b: [u8], val_start: u64) -> u64 {
-    let n = b.len()
-    let c = b[val_start]
-    if c == 34 {
-        let (end_s, _) = skip_prevalidated_str(b, val_start)
-        return end_s
-    }
-    if c == 123 || c == 91 {
-        let depth: u64 = 1
-        let i = val_start + 1
-        while i < n {
-            let ch = b[i]
-            if ch == 34 {
-                let (after_s, _) = skip_prevalidated_str(b, i)
-                i = after_s
-                continue
-            }
-            if ch == 123 || ch == 91 {
-                depth += 1
-            } else if ch == 125 || ch == 93 {
-                depth -= 1
-                if depth == 0 {
-                    return i + 1
-                }
-            }
-            i += 1
-        }
-        return n
-    }
-    let i = val_start + 1
-    while i < n {
-        let ch = b[i]
-        if ch <= 32 || ch == 44 || ch == 125 || ch == 93 {
-            return i
-        }
-        i += 1
-    }
-    n
-}
-
 /// Match `method_span` to: 1 = `initialize`, 2 = `session/new`, 3 = `session/prompt`, 4 = `session/cancel`, 0 = unknown.
 /// Zero-allocation on both unescaped and `\uXXXX`-escaped method strings.
 @inline
@@ -4299,15 +4231,38 @@ test "v0.2.2 SERVER_VERSION, duplicate keys, lone surrogates, fused params prece
     assert rej300.len() == 1
     assert rej300[0].contains("-32700")
 
-    // 7. Nested large-first-value DoS guard: zero value re-walk across nested key scopes
-    let nested = "\"leaf\":1"
+    // 7. Nested large-first-value, active overflow cap, and overflow duplicate detection
+    // (a) Large value first across 12 nested levels (valid JSON; previously quadratic re-walk -> now linear and accepted)
+    let nested_first = "{\"leaf\":1}"
     let ni: u64 = 0
     while ni < 12 {
-        nested = "{\"big\":{${nested}},${k200}}"
+        nested_first = "{\"big\":${nested_first},${k200}}"
         ni += 1
     }
-    // 12 nested levels * 201 keys > 1024 active open keys -> rejected fast (-32700) without re-walking nested values
-    let rej_nested = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":301,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"n\":${nested}}}", "a", "0.2.2")
-    assert rej_nested.len() == 1
-    assert rej_nested[0].contains("-32700")
+    let ok_nested_first = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":301,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"n\":${nested_first}}}", "a", "0.2.2")
+    assert ok_nested_first.len() == 1
+    assert ok_nested_first[0].contains("\"id\":301")
+
+    // (b) Large value last: 5 levels * 200 keys = 1000 open keys -> accepted; 6 levels = 1200 > 1024 active overflow cap -> rejected (-32700)
+    let nested_last5 = "{\"leaf\":1}"
+    let nl: u64 = 0
+    while nl < 5 {
+        nested_last5 = "{${k200},\"big\":${nested_last5}}"
+        nl += 1
+    }
+    let ok_last5 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":302,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"n\":${nested_last5}}}", "a", "0.2.2")
+    assert ok_last5.len() == 1
+    assert ok_last5[0].contains("\"id\":302")
+    let nested_last6 = "{${k200},\"big\":${nested_last5}}"
+    let rej_last6 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":303,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"n\":${nested_last6}}}", "a", "0.2.2")
+    assert rej_last6.len() == 1
+    assert rej_last6[0].contains("-32700")
+
+    // (c) Overflow duplicates past 24-slot inline cache: plain and \uXXXX-escaped keys rejected (-32700)
+    let ov_dup_plain = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":304,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200},\"k150\":2}}}", "a", "0.2.2")
+    assert ov_dup_plain.len() == 1
+    assert ov_dup_plain[0].contains("-32700")
+    let ov_dup_esc = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":305,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200},\"\\u006b150\":2}}}", "a", "0.2.2")
+    assert ov_dup_esc.len() == 1
+    assert ov_dup_esc[0].contains("-32700")
 }

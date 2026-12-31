@@ -8,7 +8,7 @@
 
 A `205.0 KiB` native &amp; `23.1 KiB` Brotli WASM Agent Client Protocol (ACP v1) SDK in pure [Blood](https://blood-lang.org).
 
-[Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Why Algebraic Effects?](#why-blood-swap-transport-effects-without-mocks) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
+[Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Why Algebraic Effects?](#why-blood-swap-transport-effects-without-a-mocking-framework) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
 
 <p>
   <a href="https://github.com/mehdifanai/blood-acp/releases"><img src="https://img.shields.io/badge/Release-v0.2.2-dc1f3a" alt="Release v0.2.2" /></a>
@@ -51,9 +51,9 @@ Live Playground (`23.1 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev
 
 ---
 
-## Why Blood? Swap Transport Effects Without Mocks
+## Why Blood? Swap Transport Effects Without a Mocking Framework
 
-All JSON-RPC I/O sits behind an explicit algebraic-effect `service Transport` boundary. The same protocol handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`, without mock frameworks or monkey-patching:
+All client JSON-RPC I/O sits behind an explicit algebraic-effect `service Transport` boundary. The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`, without a mocking framework or monkey-patching (while the native echo agent and `23.1 KiB` Brotli WASM entry point share the same parser and dispatcher directly):
 
 ```blood
 // Production: stateful AcpClient preserves unread trailing bytes across turns
@@ -72,7 +72,7 @@ provide { MockPromptTransport } {
 ```
 
 <p align="center">
-  <img src="docs/assets/effect_boundary.svg" alt="ACP v1 handlers calling service Transport backed by StdioTransport, MockTransport, and WASM acp_dispatch" width="100%" />
+  <img src="docs/assets/effect_boundary.svg" alt="ACP v1 client handlers calling service Transport backed by StdioTransport, MockTransport, or a custom Transport layer" width="100%" />
 </p>
 
 ---
@@ -87,14 +87,14 @@ Every compiled peer passes the identical `57/57` RFC 8259 + ACP v1 conformance g
 
 | Target (`session/prompt` live stdio) | macOS arm64 (`50k` pipe) | Windows x64 (`10k` stream) | Cold Start (macOS / Win) | Artifact |
 |---|---:|---:|---:|---:|
-| **`blood-acp` (`v0.2.2`, pure Blood)** | **`4.62M /s` (`1.00×`)** | **`242k /s` (`1.00×`)** | **`1.24 ms` / `6.29 ms`** | **`23.1 KiB` br WASM · `205 KiB` exe** |
-| C++20 (`-O3 -flto`, `57/57`) | `3.75M /s` (`1.23×`) | `278k /s` (`0.87×`) | `1.06 ms` / `5.36 ms` | `54 KiB` dyn / `145 KiB` exe |
-| Rust stdlib (`-O3 LTO`, `57/57`) | `3.56M /s` (`1.30×`) | `234k /s` (`1.03×`) | `1.48 ms` / `6.03 ms` | `312 KiB` / `139 KiB` exe |
-| Rust `serde_json` (`-O3 LTO`, `57/57`) | `1.29M /s` (`3.57×`) | — | `1.31 ms` / — | `328 KiB` Mach-O |
-| TypeScript (`@agentclientprotocol/sdk`) | — | `25.2k /s` (`9.59×`) | — / `180.4 ms` (`28.7×`) | `11.3 MiB` + Node |
-| Python (`agent-client-protocol`) | — | `4.7k /s` (`51.2×`) | — / `971.0 ms` (`154×`) | `24.7 MiB` + Python |
+| **`blood-acp` (`v0.2.2`, pure Blood)** | **`3.29M /s` (`1.00×`)** | **`229k /s` (`1.00×`)** | **`2.07 ms` / `5.75 ms`** | **`23.1 KiB` br WASM · `205 KiB` exe** |
+| C++20 (`-O3 -flto`, `57/57`) | `3.71M /s` (`0.89×`) | `283k /s` (`0.81×`) | `1.44 ms` / `5.54 ms` | `54 KiB` dyn / `145 KiB` exe |
+| Rust stdlib (`-O3 LTO`, `57/57`) | `3.84M /s` (`0.86×`) | `238k /s` (`0.96×`) | `1.63 ms` / `6.17 ms` | `312 KiB` / `139 KiB` exe |
+| Rust `serde_json` (`-O3 LTO`, `57/57`) | `1.59M /s` (`2.07×`) | — | `1.75 ms` / — | `344 KiB` Mach-O |
+| TypeScript (`@agentclientprotocol/sdk`) | — | `29.1k /s` (`7.89×`) | — / `180.9 ms` (`31.5×`) | `11.3 MiB` + Node |
+| Python (`agent-client-protocol`) | — | `4.7k /s` (`48.7×`) | — / `960.6 ms` (`167×`) | `24.7 MiB` + Python |
 
-Full methodology, 1-by-1 RTT tables, `blood bench` (`90.5 ns/iter` macOS arm64 / `187.5 ns/iter` Windows x64), WASM micro-benchmarks, `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
+Full methodology, 1-by-1 RTT tables (where `blood-acp` leads macOS `session/prompt` at `114.6k /s`), `blood bench` (`91.5 ns/iter` macOS arm64 / `184.1 ns/iter` Windows x64), WASM micro-benchmarks, `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
 
 ---
 

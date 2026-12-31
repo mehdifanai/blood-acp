@@ -9,7 +9,7 @@
   <rect x="32" y="90" width="896" height="166" rx="6" fill="#141312" stroke="#1f1e1d" stroke-width="1" />
 <text x="48" y="112" fill="#f4f2ee" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="600">macOS arm64</text>
 <text x="152" y="112" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">50k unthrottled pipe</text>
-<text x="848" y="112" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">1-by-1 RTT: 117.8k/s (#1 · 1.03× C++ · 1.15× serde)</text>
+<text x="848" y="112" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">1-by-1 RTT: 114.6k/s (#1 · 1.01× C++ · 1.16× serde)</text>
 <text x="912" y="112" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.2">0–5M/s</text>
 <line x1="48" y1="121" x2="912" y2="121" stroke="#1f1e1d" stroke-width="1" />
 <line x1="206.0" y1="126" x2="206.0" y2="228" stroke="#2c2a28" stroke-width="1" />
@@ -24,31 +24,31 @@
 <text x="636.4" y="244" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">4M</text>
 <line x1="744.0" y1="126" x2="744.0" y2="228" stroke="#252321" stroke-width="1" />
 <text x="744.0" y="244" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">5M</text>
-<rect x="37" y="127" width="886" height="24" rx="3" fill="#1d1214" />
-<text x="48" y="143" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700">blood-acp</text>
+<text x="48" y="143" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">Rust stdlib</text>
 <rect x="206" y="132" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="132" width="497.3" height="14" rx="2" fill="#ff2e4c" />
-<text x="854" y="143" text-anchor="end" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700" style="font-variant-numeric:tabular-nums">4,621,873 /s</text>
-<rect x="864" y="130.5" width="48" height="17" rx="3" fill="#2a1217" stroke="#4c1c25" stroke-width="0.75" />
-<text x="888" y="142.5" text-anchor="middle" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="700">1.00×</text>
+<rect x="206" y="132" width="412.9" height="14" rx="2" fill="#64748b" />
+<text x="854" y="143" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">3,837,299 /s</text>
+<rect x="864" y="130.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
+<text x="888" y="142.5" text-anchor="middle" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">0.86×</text>
 <text x="48" y="169" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">C++20</text>
 <rect x="206" y="158" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="158" width="403.2" height="14" rx="2" fill="#94a3b8" />
-<text x="854" y="169" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">3,747,611 /s</text>
+<rect x="206" y="158" width="398.8" height="14" rx="2" fill="#94a3b8" />
+<text x="854" y="169" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">3,706,449 /s</text>
 <rect x="864" y="156.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="168.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">1.23×</text>
-<text x="48" y="195" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">Rust stdlib</text>
+<text x="888" y="168.5" text-anchor="middle" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">0.89×</text>
+<rect x="37" y="179" width="886" height="24" rx="3" fill="#1d1214" />
+<text x="48" y="195" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700">blood-acp</text>
 <rect x="206" y="184" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="184" width="383.1" height="14" rx="2" fill="#64748b" />
-<text x="854" y="195" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">3,560,260 /s</text>
-<rect x="864" y="182.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="194.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">1.30×</text>
+<rect x="206" y="184" width="354.2" height="14" rx="2" fill="#ff2e4c" />
+<text x="854" y="195" text-anchor="end" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700" style="font-variant-numeric:tabular-nums">3,291,639 /s</text>
+<rect x="864" y="182.5" width="48" height="17" rx="3" fill="#2a1217" stroke="#4c1c25" stroke-width="0.75" />
+<text x="888" y="194.5" text-anchor="middle" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="700">1.00×</text>
 <text x="48" y="221" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">Rust serde_json</text>
 <rect x="206" y="210" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="210" width="139.2" height="14" rx="2" fill="#526072" stroke="#8091a7" stroke-width="0.75" />
-<text x="854" y="221" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">1,293,264 /s</text>
+<rect x="206" y="210" width="171.0" height="14" rx="2" fill="#526072" stroke="#8091a7" stroke-width="0.75" />
+<text x="854" y="221" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">1,589,320 /s</text>
 <rect x="864" y="208.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="220.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">3.57×</text>
+<text x="888" y="220.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">2.07×</text>
   <rect x="32" y="266" width="896" height="192" rx="6" fill="#141312" stroke="#1f1e1d" stroke-width="1" />
 <text x="48" y="288" fill="#f4f2ee" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="600">Windows x64</text>
 <text x="152" y="288" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">10k window=64</text>
@@ -66,35 +66,35 @@
 <text x="744.0" y="446" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">400k</text>
 <text x="48" y="319" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">C++20</text>
 <rect x="206" y="308" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="308" width="374.0" height="14" rx="2" fill="#94a3b8" />
-<text x="854" y="319" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">278,072 /s</text>
+<rect x="206" y="308" width="381.3" height="14" rx="2" fill="#94a3b8" />
+<text x="854" y="319" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">283,484 /s</text>
 <rect x="864" y="306.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="318.5" text-anchor="middle" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">0.87×</text>
-<rect x="37" y="329" width="886" height="24" rx="3" fill="#1d1214" />
-<text x="48" y="345" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700">blood-acp</text>
+<text x="888" y="318.5" text-anchor="middle" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">0.81×</text>
+<text x="48" y="345" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">Rust stdlib</text>
 <rect x="206" y="334" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="334" width="325.5" height="14" rx="2" fill="#ff2e4c" />
-<text x="854" y="345" text-anchor="end" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700" style="font-variant-numeric:tabular-nums">241,978 /s</text>
-<rect x="864" y="332.5" width="48" height="17" rx="3" fill="#2a1217" stroke="#4c1c25" stroke-width="0.75" />
-<text x="888" y="344.5" text-anchor="middle" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="700">1.00×</text>
-<text x="48" y="371" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">Rust stdlib</text>
+<rect x="206" y="334" width="320.7" height="14" rx="2" fill="#64748b" />
+<text x="854" y="345" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">238,475 /s</text>
+<rect x="864" y="332.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
+<text x="888" y="344.5" text-anchor="middle" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">0.96×</text>
+<rect x="37" y="355" width="886" height="24" rx="3" fill="#1d1214" />
+<text x="48" y="371" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700">blood-acp</text>
 <rect x="206" y="360" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="360" width="315.3" height="14" rx="2" fill="#64748b" />
-<text x="854" y="371" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">234,445 /s</text>
-<rect x="864" y="358.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="370.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">1.03×</text>
+<rect x="206" y="360" width="308.5" height="14" rx="2" fill="#ff2e4c" />
+<text x="854" y="371" text-anchor="end" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700" style="font-variant-numeric:tabular-nums">229,401 /s</text>
+<rect x="864" y="358.5" width="48" height="17" rx="3" fill="#2a1217" stroke="#4c1c25" stroke-width="0.75" />
+<text x="888" y="370.5" text-anchor="middle" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="700">1.00×</text>
 <text x="48" y="397" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">TypeScript SDK</text>
 <rect x="206" y="386" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="386" width="34.0" height="14" rx="2" fill="#4b5563" />
-<text x="854" y="397" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">25,244 /s</text>
+<rect x="206" y="386" width="39.1" height="14" rx="2" fill="#4b5563" />
+<text x="854" y="397" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">29,088 /s</text>
 <rect x="864" y="384.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="396.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">9.59×</text>
+<text x="888" y="396.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">7.89×</text>
 <text x="48" y="423" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400">Python SDK</text>
 <rect x="206" y="412" width="538" height="14" rx="2" fill="#1c1b1a" />
-<rect x="206" y="412" width="6.4" height="14" rx="2" fill="#3f4652" />
-<text x="854" y="423" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">4,723 /s</text>
+<rect x="206" y="412" width="6.3" height="14" rx="2" fill="#3f4652" />
+<text x="854" y="423" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="400" style="font-variant-numeric:tabular-nums">4,711 /s</text>
 <rect x="864" y="410.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="422.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">51.2×</text>
+<text x="888" y="422.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10" font-weight="400">48.7×</text>
   <text x="32" y="482" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="11.2" font-weight="700">B. PROCESS COLD START (initialize)</text>
   <text x="928" y="482" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.4">15-run p50 ms · lower is better · split linear scales</text>
   <rect x="32" y="494" width="440" height="264" rx="6" fill="#141312" stroke="#1f1e1d" stroke-width="1" />
@@ -116,35 +116,35 @@
 <text x="48" y="544" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8" font-weight="700">macOS arm64</text>
 <text x="48" y="565.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400">C++20</text>
 <rect x="176" y="556.5" width="212" height="11" rx="2" fill="#1c1b1a" />
-<rect x="176" y="556.5" width="22.5" height="11" rx="2" fill="#94a3b8" />
-<text x="456" y="565.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">1.06 ms</text>
-<rect x="37" y="574" width="430" height="20" rx="3" fill="#1d1214" />
-<text x="48" y="587.5" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700">blood-acp</text>
+<rect x="176" y="556.5" width="30.5" height="11" rx="2" fill="#94a3b8" />
+<text x="456" y="565.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">1.44 ms</text>
+<text x="48" y="587.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400">Rust stdlib</text>
 <rect x="176" y="578.5" width="212" height="11" rx="2" fill="#1c1b1a" />
-<rect x="176" y="578.5" width="26.3" height="11" rx="2" fill="#ff2e4c" />
-<text x="456" y="587.5" text-anchor="end" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700" style="font-variant-numeric:tabular-nums">1.24 ms</text>
+<rect x="176" y="578.5" width="34.6" height="11" rx="2" fill="#64748b" />
+<text x="456" y="587.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">1.63 ms</text>
 <text x="48" y="609.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400">Rust serde_json</text>
 <rect x="176" y="600.5" width="212" height="11" rx="2" fill="#1c1b1a" />
-<rect x="176" y="600.5" width="27.8" height="11" rx="2" fill="#526072" stroke="#8091a7" stroke-width="0.75" />
-<text x="456" y="609.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">1.31 ms</text>
-<text x="48" y="631.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400">Rust stdlib</text>
+<rect x="176" y="600.5" width="37.1" height="11" rx="2" fill="#526072" stroke="#8091a7" stroke-width="0.75" />
+<text x="456" y="609.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">1.75 ms</text>
+<rect x="37" y="618" width="430" height="20" rx="3" fill="#1d1214" />
+<text x="48" y="631.5" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700">blood-acp</text>
 <rect x="176" y="622.5" width="212" height="11" rx="2" fill="#1c1b1a" />
-<rect x="176" y="622.5" width="31.4" height="11" rx="2" fill="#64748b" />
-<text x="456" y="631.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">1.48 ms</text>
+<rect x="176" y="622.5" width="43.9" height="11" rx="2" fill="#ff2e4c" />
+<text x="456" y="631.5" text-anchor="end" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700" style="font-variant-numeric:tabular-nums">2.07 ms</text>
 <text x="48" y="657" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8" font-weight="700">Windows x64</text>
 <text x="48" y="678.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400">C++20</text>
 <rect x="176" y="669.5" width="212" height="11" rx="2" fill="#1c1b1a" />
-<rect x="176" y="669.5" width="113.6" height="11" rx="2" fill="#94a3b8" />
-<text x="456" y="678.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">5.36 ms</text>
-<text x="48" y="700.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400">Rust stdlib</text>
+<rect x="176" y="669.5" width="117.4" height="11" rx="2" fill="#94a3b8" />
+<text x="456" y="678.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">5.54 ms</text>
+<rect x="37" y="687" width="430" height="20" rx="3" fill="#1d1214" />
+<text x="48" y="700.5" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700">blood-acp</text>
 <rect x="176" y="691.5" width="212" height="11" rx="2" fill="#1c1b1a" />
-<rect x="176" y="691.5" width="127.8" height="11" rx="2" fill="#64748b" />
-<text x="456" y="700.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">6.03 ms</text>
-<rect x="37" y="709" width="430" height="20" rx="3" fill="#1d1214" />
-<text x="48" y="722.5" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700">blood-acp</text>
+<rect x="176" y="691.5" width="121.9" height="11" rx="2" fill="#ff2e4c" />
+<text x="456" y="700.5" text-anchor="end" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700" style="font-variant-numeric:tabular-nums">5.75 ms</text>
+<text x="48" y="722.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400">Rust stdlib</text>
 <rect x="176" y="713.5" width="212" height="11" rx="2" fill="#1c1b1a" />
-<rect x="176" y="713.5" width="133.3" height="11" rx="2" fill="#ff2e4c" />
-<text x="456" y="722.5" text-anchor="end" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700" style="font-variant-numeric:tabular-nums">6.29 ms</text>
+<rect x="176" y="713.5" width="130.8" height="11" rx="2" fill="#64748b" />
+<text x="456" y="722.5" text-anchor="end" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="400" style="font-variant-numeric:tabular-nums">6.17 ms</text>
 <rect x="488" y="494" width="440" height="264" rx="6" fill="#141312" stroke="#1f1e1d" stroke-width="1" />
 <text x="504" y="516" fill="#f4f2ee" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="600">Scripting SDKs</text>
 <text x="912" y="516" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.2">0–1000 ms</text>
@@ -158,21 +158,21 @@
 <line x1="790.0" y1="546" x2="790.0" y2="732" stroke="#252321" stroke-width="1" />
 <text x="790.0" y="746" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">1000</text>
 <line x1="615.5" y1="546" x2="615.5" y2="638" stroke="#ff2e4c" stroke-width="1.5" stroke-dasharray="3 2" />
-<text x="620.5" y="547" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.6">blood-acp 6.29 ms</text>
+<text x="620.5" y="547" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.6">blood-acp 5.75 ms</text>
 <text x="504" y="583.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6">TypeScript SDK</text>
 <rect x="614" y="573.5" width="176" height="13" rx="2" fill="#1c1b1a" />
-<rect x="614" y="573.5" width="31.7" height="13" rx="2" fill="#4b5563" />
-<text x="858" y="583.5" text-anchor="end" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" style="font-variant-numeric:tabular-nums">180.37 ms</text>
+<rect x="614" y="573.5" width="31.8" height="13" rx="2" fill="#4b5563" />
+<text x="858" y="583.5" text-anchor="end" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" style="font-variant-numeric:tabular-nums">180.93 ms</text>
 <rect x="864" y="571.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="583.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">28.7×</text>
+<text x="888" y="583.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">31.5×</text>
 <text x="504" y="621.5" fill="#d4d0c8" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6">Python SDK</text>
 <rect x="614" y="611.5" width="176" height="13" rx="2" fill="#1c1b1a" />
-<rect x="614" y="611.5" width="170.9" height="13" rx="2" fill="#3f4652" />
-<text x="858" y="621.5" text-anchor="end" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" style="font-variant-numeric:tabular-nums">971.01 ms</text>
+<rect x="614" y="611.5" width="169.1" height="13" rx="2" fill="#3f4652" />
+<text x="858" y="621.5" text-anchor="end" fill="#f4f2ee" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" style="font-variant-numeric:tabular-nums">960.57 ms</text>
 <rect x="864" y="609.5" width="48" height="17" rx="3" fill="#1c1b1a" stroke="#2c2a28" stroke-width="0.75" />
-<text x="888" y="621.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">154×</text>
+<text x="888" y="621.5" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">167×</text>
 <rect x="504" y="696" width="408" height="28" rx="4" fill="#1d1214" stroke="#4c1c25" stroke-width="0.9" />
-<text x="708" y="714" text-anchor="middle" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700">154× faster vs Python · 28.7× vs TS</text>
+<text x="708" y="714" text-anchor="middle" fill="#ff5c72" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.6" font-weight="700">167× faster vs Python · 31.5× vs TS</text>
   <line x1="32" y1="768" x2="928" y2="768" stroke="#1f1e1d" stroke-width="1" />
   <text x="480" y="786" text-anchor="middle" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.4">Blood v0.0.28 · -O3 LTO · 57/57 RFC 8259 + ACP v1 conformance · Full tables in bench/README.md</text>
 </svg>
