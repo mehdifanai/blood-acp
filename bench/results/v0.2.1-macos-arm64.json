@@ -62,7 +62,7 @@
       "blood_ratio": 0.91
     },
     {
-      "target": "blood-acp (Native 0.0.28)",
+      "target": "blood-acp (Native 0.2.1, Blood 0.0.28)",
       "runs": 15,
       "p50_ms": 1.54,
       "mean_ms": 1.56,
@@ -82,7 +82,7 @@
   ],
   "stdio_rtt_1000_frames": [
     {
-      "target": "blood-acp (Native 0.0.28, single-pass RFC 8259 + algebraic effects)",
+      "target": "blood-acp (Native 0.2.1, Blood 0.0.28, single-pass RFC 8259 + algebraic effects)",
       "iterations": 1000,
       "session_new": { "frames_per_sec": 94450, "p50_us": 10.1, "p95_us": 17.3, "blood_ratio": 1.00, "blood_p50_ratio": 1.00 },
       "session_prompt": { "frames_per_sec": 114878, "p50_us": 6.7, "p95_us": 14.0, "blood_ratio": 1.00, "blood_p50_ratio": 1.00 }
