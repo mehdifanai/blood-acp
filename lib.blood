@@ -498,23 +498,38 @@ pub fn encode_error_id(id: RequestId, code: RpcErrorCode, message: str) -> str {
 }
 
 /// Encode an ACP v1 `-32002 ResourceNotFound` JSON-RPC error frame carrying `data.sessionId`.
-pub fn encode_resource_not_found_id(id: RequestId, session_id: str, message: str) -> str {
+/// Fails with `AcpError.InvalidFrame` on `RequestId.None` because JSON-RPC 2.0 forbids replying to notifications.
+pub fn encode_session_not_found_id(id: RequestId, session_id: str, message: str) -> str fails { AcpError } {
     let w = std.json.Writer.new()
-    w.object(|mut obj| {
-        obj.field_str("jsonrpc", "2.0")
-        match id {
-            .Num(v) => { obj.field_u64("id", v) }
-            .Str(s) => { obj.field_str("id", s) }
-            .None => { obj.field_null("id") }
-        }
-        obj.field_object("error", |mut e| {
-            e.field_i64("code", error_code_value(.ResourceNotFound))
-            e.field_str("message", message.clone())
-            e.field_object("data", |mut d| {
-                d.field_str("sessionId", session_id.clone())
+    match id {
+        .None => fail .InvalidFrame { detail: "cannot encode a session-not-found error for a notification (RequestId.None)" }
+        .Num(v) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_u64("id", v)
+                obj.field_object("error", |mut e| {
+                    e.field_i64("code", error_code_value(.ResourceNotFound))
+                    e.field_str("message", message.clone())
+                    e.field_object("data", |mut d| {
+                        d.field_str("sessionId", session_id.clone())
+                    })
+                })
             })
-        })
-    })
+        }
+        .Str(s) => {
+            w.object(|mut obj| {
+                obj.field_str("jsonrpc", "2.0")
+                obj.field_str("id", s)
+                obj.field_object("error", |mut e| {
+                    e.field_i64("code", error_code_value(.ResourceNotFound))
+                    e.field_str("message", message.clone())
+                    e.field_object("data", |mut d| {
+                        d.field_str("sessionId", session_id.clone())
+                    })
+                })
+            })
+        }
+    }
     w.newline()
     w.finish()
 }
@@ -2728,8 +2743,18 @@ fn is_abs_path_str(p: str) -> bool {
     if raw[0] == 47 {
         return true
     }
-    if raw.len() >= 3 && raw[0] == 92 && raw[1] == 92 && raw[2] != 92 {
-        return true
+    if raw.len() >= 5 && raw[0] == 92 && raw[1] == 92 && raw[2] != 92 && raw[2] != 47 {
+        let i: u64 = 3
+        while i + 1 < raw.len() {
+            if raw[i] == 92 {
+                return raw[i + 1] != 92 && raw[i + 1] != 47
+            }
+            if raw[i] == 47 {
+                return false
+            }
+            i += 1
+        }
+        return false
     }
     if raw.len() >= 3 {
         let c0 = raw[0]
@@ -5064,6 +5089,8 @@ test "v0.3.0 string IDs, echo agent capabilities, ACP v1 SDK codecs, tool_call a
 
     let ok_str_reply = encode_empty_result_id(.Str("str-99"))?
     assert ok_str_reply.contains("\"id\":\"str-99\"") && ok_str_reply.contains("\"result\":{}")
+    let ok_num_reply = encode_empty_result_id(.Num(7))?
+    assert ok_num_reply.contains("\"id\":7") && ok_num_reply.contains("\"result\":{}")
     let ok_none_failed = try {
         let _ = encode_empty_result_id(.None)?
         false
@@ -5074,8 +5101,15 @@ test "v0.3.0 string IDs, echo agent capabilities, ACP v1 SDK codecs, tool_call a
     assert err_str_reply.contains("\"id\":\"str-99\"") && err_str_reply.contains("-32602")
     let err_auth_req = encode_error_id(.Str("auth-1"), .AuthRequired, "authentication required")
     assert err_auth_req.contains("\"id\":\"auth-1\"") && err_auth_req.contains("-32000")
-    let err_res_nf = encode_resource_not_found_id(.Str("ld-404"), "sess_missing", "session not found")
+    let err_res_nf = encode_session_not_found_id(.Str("ld-404"), "sess_missing", "session not found")?
     assert err_res_nf.contains("\"id\":\"ld-404\"") && err_res_nf.contains("-32002") && err_res_nf.contains("\"sessionId\":\"sess_missing\"")
+    let err_res_nf_num = encode_session_not_found_id(.Num(404), "sess_missing", "session not found")?
+    assert err_res_nf_num.contains("\"id\":404") && err_res_nf_num.contains("-32002")
+    let err_res_nf_none_failed = try {
+        let _ = encode_session_not_found_id(.None, "sess_missing", "session not found")?
+        false
+    } catch { _ => true }
+    assert err_res_nf_none_failed
 
     let init_wire = encode_initialize_result(
         5,
@@ -5131,6 +5165,12 @@ test "v0.3.0 string IDs, echo agent capabilities, ACP v1 SDK codecs, tool_call a
         false
     } catch { _ => true }
     assert ld_bare_unc_failed
+
+    let ld_host_only_unc_failed = try {
+        let _ = decode_load_session_request("{\"jsonrpc\":\"2.0\",\"id\":19,\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"\\\\\\\\srv\",\"mcpServers\":[]}}")?
+        false
+    } catch { _ => true }
+    assert ld_host_only_unc_failed
 
     let ld_nomcp_failed = try {
         let _ = decode_load_session_request("{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"session/load\",\"params\":{\"sessionId\":\"s1\",\"cwd\":\"/repo\"}}")?

@@ -23,7 +23,7 @@ A pure-[Blood](https://blood-lang.org) Agent Client Protocol (ACP v1) SDK — st
 
 > [!NOTE]
 > Pre-alpha (`v0.3.0`) on Blood `v0.0.28`. `blood-acp` provides a fused single-pass RFC 8259 byte engine (`0` steady-state heap allocs/frame, `69/69` live stdio conformance) with `camelCase` JSON-RPC 2.0 NDJSON framing for core ACP v1.
-> The dispatcher, `decode_envelope`, `decode_load_session_request`, `decode_authenticate_request`, and `encode_*_id` reply helpers (`encode_empty_result_id`, `encode_error_id`, `encode_resource_not_found_id`) accept both `u64` and string `RequestId` values (strict `u64 | str` profile). The legacy typed helpers (`decode_initialize_request`, `decode_new_session_request`, `decode_prompt_request`, and `encode_*_request` / `encode_*_result`) remain `u64`-only. The bundled echo agent advertises `loadSession: false` and `authMethods: []`.
+> The dispatcher, `decode_envelope`, `decode_load_session_request`, `decode_authenticate_request`, and `encode_*_id` reply helpers (`encode_empty_result_id`, `encode_error_id`, `encode_session_not_found_id`) accept both `u64` and string `RequestId` values (strict `u64 | str` profile). The other typed request/response helpers (`decode_initialize_request`, `decode_new_session_request`, `decode_prompt_request`, `decode_*_response`, and `encode_*_request` / `encode_*_result`) remain `u64`-only. The bundled echo agent advertises `loadSession: false` and `authMethods: []`.
 
 ---
 
@@ -158,7 +158,7 @@ blood_free(outPtr, 4096);
 |---|---|---|---|
 | `initialize` | Client → Agent | Implemented | `protocolVersion`, `clientCapabilities.fs`, `authMethods` (`u64` &amp; string IDs in dispatcher) |
 | `session/new` | Client → Agent | Implemented | `cwd`, `mcpServers`, returns `sessionId` (`u64` &amp; string IDs in dispatcher) |
-| `session/load` | Client → Agent | SDK codec | `decode_load_session_request` + `encode_empty_result_id` + `encode_resource_not_found_id` (`-32002`; echo agent returns `-32601`) |
+| `session/load` | Client → Agent | SDK codec | `decode_load_session_request` + `encode_empty_result_id` + `encode_session_not_found_id` (`-32002`; echo agent returns `-32601`) |
 | `authenticate` | Client → Agent | SDK codec | `decode_authenticate_request` + `encode_empty_result_id` + `AuthRequired` (`-32000`; echo agent returns `-32602`) |
 | `session/prompt` | Client → Agent | Implemented | Ordered `ContentBlock[]` (`text` + `resource_link` with required `uri` &amp; `name`), returns `stopReason` |
 | `session/update` | Agent → Client | Implemented | `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, and `plan` |
