@@ -6,7 +6,7 @@
   <title>blood-acp — Agent Client Protocol SDK &amp; Live Blood WASM Playground</title>
   <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 framing, string &amp; numeric IDs, session/load, authenticate, resource_link, algebraic-effect Transport boundaries, and a zero-import WebAssembly playground." />
   <meta property="og:title" content="blood-acp v0.3.0 — Pure Blood ACP v1 SDK &amp; WASM Playground" />
-  <meta property="og:description" content="Pure-Blood ACP v1 SDK: string &amp; numeric IDs, session/load &amp; authenticate codecs, resource_link, tool_call/plan updates, 0-import WASM, and 73/73 live stdio conformance." />
+  <meta property="og:description" content="Pure-Blood ACP v1 SDK: string &amp; numeric IDs, session/load &amp; authenticate codecs, resource_link, tool_call/plan updates, 0-import WASM, and 69/69 live stdio conformance." />
   <meta property="og:image" content="https://blood-acp.pages.dev/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -37,13 +37,13 @@
     <section class="intro">
       <h1>Agent Client Protocol v1 in Blood</h1>
       <p class="lead">
-        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">v0.2.3 bench: 82.3 ns/iter</span>, <span class="stamp">25.6 KiB br WASM</span>, <span class="stamp">0 host imports</span>) with client I/O decoupled behind an algebraic-effect <code>service Transport</code> boundary.
+        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">v0.2.3 bench: 82.3 ns/iter</span>, <span class="stamp">24.9 KiB br WASM</span>, <span class="stamp">0 host imports</span>) with client I/O decoupled behind an algebraic-effect <code>service Transport</code> boundary.
       </p>
       <div class="meta-row">
         <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
-        <span class="meta-item">Binary: <strong>89.2 KiB raw · 32.1 KiB gzip · 25.6 KiB br</strong></span>
+        <span class="meta-item">Binary: <strong>86.1 KiB raw · 31.0 KiB gzip · 24.9 KiB br</strong></span>
         <span class="meta-item">Protocol: <strong>string &amp; u64 IDs · session/load &amp; authenticate codecs · resource_link</strong></span>
-        <span class="meta-item">Tests: <strong>17/17 Blood + 73/73 live stdio conformance</strong></span>
+        <span class="meta-item">Tests: <strong>17/17 Blood + 69/69 live stdio conformance</strong></span>
       </div>
       <div class="quickstart-bar">
         <code id="cli-snippet" class="quickstart-code">blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood</code>
@@ -145,7 +145,7 @@
           <span class="bench-lbl">Windows blood bench (1,714 MB/s · 88.1 ns macOS)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">25.6 <em>KiB</em></span>
+          <span class="bench-val">24.9 <em>KiB</em></span>
           <span class="bench-lbl">v0.3.0 Brotli WASM (0 imports · 23.4 KiB in v0.2.3)</span>
         </div>
         <div class="bench-stat">
@@ -271,16 +271,22 @@ blood_free(inPtr, input.length); blood_free(outPtr, 4096);</code></pre>
               <td data-label="Notes"><code>protocolVersion</code>, <code>clientCapabilities.fs</code>, <code>authMethods</code>, numeric &amp; string IDs (echo agent advertises <code>loadSession: false</code>, <code>authMethods: []</code>)</td>
             </tr>
             <tr>
-              <td data-label="Method"><code>session/new</code> &amp; <code>session/load</code></td>
+              <td data-label="Method"><code>session/new</code></td>
+              <td data-label="Direction">Client &rarr; Agent</td>
+              <td data-label="Status"><span class="pill-ok">implemented</span></td>
+              <td data-label="Notes"><code>cwd</code>, <code>mcpServers</code>, returns <code>sessionId</code>; accepts <code>u64</code> &amp; string IDs</td>
+            </tr>
+            <tr>
+              <td data-label="Method"><code>session/load</code></td>
               <td data-label="Direction">Client &rarr; Agent</td>
               <td data-label="Status"><span class="pill-ok">SDK codec</span></td>
-              <td data-label="Notes"><code>session/new</code> implemented; <code>session/load</code> SDK codec validates <code>sessionId</code>, absolute <code>cwd</code>, <code>mcpServers</code> (stateless echo agent returns <code>-32002</code>)</td>
+              <td data-label="Notes"><code>decode_load_session_request</code> validates <code>sessionId</code>, absolute <code>cwd</code>, <code>mcpServers</code>; echo agent advertises <code>loadSession: false</code> and returns <code>-32601</code></td>
             </tr>
             <tr>
               <td data-label="Method"><code>authenticate</code></td>
               <td data-label="Direction">Client &rarr; Agent</td>
               <td data-label="Status"><span class="pill-ok">SDK codec</span></td>
-              <td data-label="Notes">SDK encode/decode + <code>authMethods</code> support; stateless echo agent advertises <code>[]</code> and returns <code>-32602</code></td>
+              <td data-label="Notes">Request/reply codecs + <code>authMethods</code> support; echo agent advertises <code>[]</code> and returns <code>-32602</code></td>
             </tr>
             <tr>
               <td data-label="Method"><code>session/prompt</code></td>

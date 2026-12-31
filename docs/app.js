@@ -209,7 +209,13 @@ function formatNdjson(raw) {
 }
 
 function normalizeNdjsonInput(raw) {
-  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    JSON.parse(trimmed);
+    return trimmed.replace(/\r?\n/g, " ");
+  } catch {}
+  const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length >= 2) {
     let anyCompleteJsonLine = false;
     for (const line of lines) {
@@ -225,7 +231,7 @@ function normalizeNdjsonInput(raw) {
       return lines.join("\n");
     }
   }
-  return raw.replace(/\r?\n/g, " ").trim();
+  return trimmed.replace(/\r?\n/g, " ");
 }
 
 function detectMethod(raw) {
