@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340">
+  <defs>
+    <pattern id="bhatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#1e1c1a" stroke-width="1" />
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="880" height="340" rx="10" fill="#090909" stroke="#2a2725" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="32" y="42" fill="#efede7" font-family="Segoe UI, system-ui, sans-serif" font-size="19" font-weight="700">blood_acp.wasm — Measured ACP v1 Dispatch Throughput</text>
+  <text x="32" y="64" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">10,000 iterations/method · Node v24.24.0 (win32/x64) · full UTF-8 + WASM linear-memory round-trip · 0 host imports</text>
+
+  <!-- Summary pill strip -->
+  <rect x="652" y="24" width="196" height="30" rx="5" fill="#141312" stroke="#ed2344" />
+  <text x="750" y="44" text-anchor="middle" fill="#ff4157" font-family="Consolas, monospace" font-size="12" font-weight="700">49.8 KiB br · 1.40 ms cold</text>
+
+  <line x1="32" y1="84" x2="848" y2="84" stroke="#2a2725" stroke-width="1" />
+
+  <!-- Bar chart plot area: x=190 to x=670 (width=480 -> max 613,185 fps) -->
+  <rect x="190" y="98" width="480" height="196" rx="4" fill="url(#bhatch)" stroke="#23201e" />
+
+  <!-- Row 1: session/cancel = 613,185 (100% -> 468px) -->
+  <text x="32" y="126" fill="#efede7" font-family="Consolas, monospace" font-size="13" font-weight="600">session/cancel</text>
+  <rect x="196" y="110" width="468" height="22" rx="3" fill="#ed2344" />
+  <text x="684" y="126" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">613,185 /s</text>
+  <text x="778" y="126" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">1.3 µs p50</text>
+
+  <!-- Row 2: malformed = 335,767 (54.8% -> 256px) -->
+  <text x="32" y="164" fill="#efede7" font-family="Consolas, monospace" font-size="13" font-weight="600">malformed (-32700)</text>
+  <rect x="196" y="148" width="256" height="22" rx="3" fill="#ed2344" fill-opacity="0.88" />
+  <text x="684" y="164" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">335,767 /s</text>
+  <text x="778" y="164" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">2.5 µs p50</text>
+
+  <!-- Row 3: session/new = 280,314 (45.7% -> 214px) -->
+  <text x="32" y="202" fill="#efede7" font-family="Consolas, monospace" font-size="13" font-weight="600">session/new</text>
+  <rect x="196" y="186" width="214" height="22" rx="3" fill="#ed2344" fill-opacity="0.80" />
+  <text x="684" y="202" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">280,314 /s</text>
+  <text x="778" y="202" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">3.2 µs p50</text>
+
+  <!-- Row 4: session/prompt = 189,546 (30.9% -> 145px) -->
+  <text x="32" y="240" fill="#efede7" font-family="Consolas, monospace" font-size="13" font-weight="600">session/prompt</text>
+  <rect x="196" y="224" width="145" height="22" rx="3" fill="#ed2344" fill-opacity="0.72" />
+  <text x="684" y="240" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">189,546 /s</text>
+  <text x="778" y="240" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">4.6 µs p50</text>
+
+  <!-- Row 5: initialize = 165,628 (27.0% -> 126px) -->
+  <text x="32" y="278" fill="#efede7" font-family="Consolas, monospace" font-size="13" font-weight="600">initialize</text>
+  <rect x="196" y="262" width="126" height="22" rx="3" fill="#ed2344" fill-opacity="0.65" />
+  <text x="684" y="278" fill="#efede7" font-family="Consolas, monospace" font-size="12.5" font-weight="700">165,628 /s</text>
+  <text x="778" y="278" fill="#a6a29a" font-family="Consolas, monospace" font-size="12">4.9 µs p50</text>
+
+  <!-- Footer -->
+  <text x="32" y="320" fill="#8f8c86" font-family="Consolas, monospace" font-size="11.5">Reproduce: node bench/bench_wasm.mjs docs/blood_acp.wasm 10000  ·  Compiled with Blood v0.0.28 (wasm32-unknown-unknown)</text>
+</svg>

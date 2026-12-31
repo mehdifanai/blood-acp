@@ -289,6 +289,55 @@ themeBtn.addEventListener("click", () => {
   themeBtn.textContent = next === "dark" ? "Light" : "Dark";
 });
 
+const benchBtn = document.getElementById("bench-btn");
+const benchNote = document.getElementById("bench-note");
+if (benchBtn) {
+  benchBtn.addEventListener("click", () => {
+    if (!wasmModule || !wasmInstance) return;
+    benchBtn.disabled = true;
+    benchBtn.textContent = "Running…";
+    setTimeout(() => {
+      try {
+        const order = ["session_cancel", "malformed", "session_new", "session_prompt", "initialize"];
+        const N = 1000;
+        const measured = {};
+        for (const k of order) {
+          const compact = PRESETS[k].replace(/\r?\n/g, " ").trim();
+          for (let w = 0; w < 50; w++) dispatchViaWasm(compact);
+          const lats = new Float64Array(N);
+          const t0 = performance.now();
+          for (let i = 0; i < N; i++) {
+            const a = performance.now();
+            dispatchViaWasm(compact);
+            lats[i] = (performance.now() - a) * 1000;
+          }
+          const totalMs = Math.max(0.01, performance.now() - t0);
+          lats.sort();
+          measured[k] = {
+            fps: Math.round(N / (totalMs / 1000)),
+            meanUs: (totalMs * 1000) / N,
+          };
+        }
+        const maxFps = Math.max(...Object.values(measured).map((m) => m.fps), 1);
+        for (const k of order) {
+          const row = document.querySelector(`.bench-row[data-bench="${k}"]`);
+          if (!row) continue;
+          const m = measured[k];
+          const pct = Math.max(8, Math.round((m.fps / maxFps) * 100));
+          row.querySelector(".bench-fill").style.width = `${pct}%`;
+          row.querySelector(".bench-num").innerHTML = `<strong>${m.fps.toLocaleString()}</strong>/s · ${m.meanUs.toFixed(1)} µs avg`;
+        }
+        benchNote.textContent = `Live browser result (${N.toLocaleString()} frames × 5 methods executed inside blood_acp.wasm on this tab). Reproducible CLI suite: node bench/bench_wasm.mjs.`;
+      } catch (err) {
+        benchNote.textContent = `Benchmark interrupted: ${err.message}`;
+      } finally {
+        benchBtn.disabled = false;
+        benchBtn.textContent = "Run Live Browser Benchmark";
+      }
+    }, 20);
+  });
+}
+
 inputEl.addEventListener("input", updateByteCount);
 inputEl.value = PRESETS.initialize;
 updateByteCount();
