@@ -4,8 +4,12 @@ namespace main
 /// Build & run from the package root:
 ///   blood build main.main -o echo_agent
 ///   echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}' | ./echo_agent
-pub fn main() fails { blood_acp.AcpError } {
-    provide { std.sys.Host } {
-        let _ = blood_acp.run_stdio_echo_agent()?
+pub fn main() needs { std.os.Libc } fails { blood_acp.AcpError } {
+    if std.os.windows() {
+        provide { std.sys.Host } {
+            let _ = blood_acp.run_stdio_echo_agent()?
+        }
+    } else {
+        let _ = blood_acp.run_posix_stdio_echo_agent()?
     }
 }

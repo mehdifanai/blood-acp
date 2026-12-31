@@ -1,7 +1,7 @@
 namespace blood_acp
 
 pub const PROTOCOL_VERSION: u64 = 1
-pub const SERVER_VERSION: str = "0.2.2"
+pub const SERVER_VERSION: str = "0.2.3"
 
 @derive(Copy, Show)
 pub enum RpcErrorCode {
@@ -758,6 +758,15 @@ priv fn new_key_stack() -> KeyStack {
     }
 }
 
+@inline
+priv fn reset_key_stack(mut ks: KeyStack) {
+    ks.top = 0
+    if !ks.ov_hashes.is_empty() {
+        ks.ov_hashes.clear()
+        ks.ov_spans.clear()
+    }
+}
+
 @derive(Copy)
 priv struct UnkKeyScope {
     saved_top: u64,
@@ -1190,27 +1199,25 @@ fn unescape_json_str_append(b: [u8], quote_start: u64, after_quote: u64, mut dst
 @overflow(wrap)
 priv fn classify_acp_method_pure(b: [u8], method_span: SpanInfo) -> u8 {
     if !method_span.has_escape {
-        let ms = method_span.start + 1
-        let mlen = (method_span.end - 1) - ms
+        let m = b[method_span.start + 1..method_span.end - 1]
+        let mlen = m.len()
         if mlen == 14 {
-            if b[ms] == 's' && b[ms + 1] == 'e' && b[ms + 2] == 's' && b[ms + 3] == 's' && b[ms + 4] == 'i' && b[ms + 5] == 'o' && b[ms + 6] == 'n' && b[ms + 7] == '/' {
-                if b[ms + 8] == 'p' && b[ms + 9] == 'r' && b[ms + 10] == 'o' && b[ms + 11] == 'm' && b[ms + 12] == 'p' && b[ms + 13] == 't' {
-                    return 3
-                }
-                if b[ms + 8] == 'c' && b[ms + 9] == 'a' && b[ms + 10] == 'n' && b[ms + 11] == 'c' && b[ms + 12] == 'e' && b[ms + 13] == 'l' {
-                    return 4
-                }
+            if std.bytes.eq(m, b"session/prompt") {
+                return 3
+            }
+            if std.bytes.eq(m, b"session/cancel") {
+                return 4
             }
             return 0
         }
         if mlen == 11 {
-            if b[ms] == 's' && b[ms + 1] == 'e' && b[ms + 2] == 's' && b[ms + 3] == 's' && b[ms + 4] == 'i' && b[ms + 5] == 'o' && b[ms + 6] == 'n' && b[ms + 7] == '/' && b[ms + 8] == 'n' && b[ms + 9] == 'e' && b[ms + 10] == 'w' {
+            if std.bytes.eq(m, b"session/new") {
                 return 2
             }
             return 0
         }
         if mlen == 10 {
-            if b[ms] == 'i' && b[ms + 1] == 'n' && b[ms + 2] == 'i' && b[ms + 3] == 't' && b[ms + 4] == 'i' && b[ms + 5] == 'a' && b[ms + 6] == 'l' && b[ms + 7] == 'i' && b[ms + 8] == 'z' && b[ms + 9] == 'e' {
+            if std.bytes.eq(m, b"initialize") {
                 return 1
             }
             return 0
@@ -1491,10 +1498,11 @@ priv fn scan_prompt_array_fused(b: [u8], arr_start: u64, depth: u64, mut ks: Key
                     }
                     let btag: u8 = 0
                     if !kesc {
-                        if kend - ep == 6 && b[ep + 1] == 't' {
-                            if b[ep + 2] == 'y' && b[ep + 3] == 'p' && b[ep + 4] == 'e' {
+                        if kend - ep == 6 {
+                            let bk = b[ep + 1..kend - 1]
+                            if std.bytes.eq(bk, b"type") {
                                 btag = 1
-                            } else if b[ep + 2] == 'e' && b[ep + 3] == 'x' && b[ep + 4] == 't' {
+                            } else if std.bytes.eq(bk, b"text") {
                                 btag = 2
                             }
                         }
@@ -1559,11 +1567,7 @@ priv fn scan_prompt_array_fused(b: [u8], arr_start: u64, depth: u64, mut ks: Key
                     schema_ok = false
                 } else {
                     let is_text = if !type_span.has_escape {
-                        (type_span.end - type_span.start == 6)
-                            && b[type_span.start + 1] == 't'
-                            && b[type_span.start + 2] == 'e'
-                            && b[type_span.start + 3] == 'x'
-                            && b[type_span.start + 4] == 't'
+                        std.bytes.eq(b[type_span.start + 1..type_span.end - 1], b"text")
                     } else {
                         json_key_equals_ascii(b, type_span.start, type_span.end, b"text")
                     }
@@ -1596,43 +1600,43 @@ priv fn scan_prompt_array_fused(b: [u8], arr_start: u64, depth: u64, mut ks: Key
 @overflow(wrap)
 priv fn classify_params_key(b: [u8], k_s: u64, k_e: u64, k_esc: bool) -> u8 {
     if !k_esc {
-        let ks = k_s + 1
-        let klen = (k_e - 1) - ks
+        let k = b[k_s + 1..k_e - 1]
+        let klen = k.len()
         if klen == 9 {
-            if b[ks] == 's' && b[ks + 1] == 'e' && b[ks + 2] == 's' && b[ks + 3] == 's' && b[ks + 4] == 'i' && b[ks + 5] == 'o' && b[ks + 6] == 'n' && b[ks + 7] == 'I' && b[ks + 8] == 'd' {
+            if std.bytes.eq(k, b"sessionId") {
                 return 1
             }
             return 0
         }
         if klen == 6 {
-            if b[ks] == 'p' && b[ks + 1] == 'r' && b[ks + 2] == 'o' && b[ks + 3] == 'm' && b[ks + 4] == 'p' && b[ks + 5] == 't' {
+            if std.bytes.eq(k, b"prompt") {
                 return 2
             }
             return 0
         }
         if klen == 3 {
-            if b[ks] == 'c' && b[ks + 1] == 'w' && b[ks + 2] == 'd' {
+            if std.bytes.eq(k, b"cwd") {
                 return 3
             }
             return 0
         }
         if klen == 10 {
-            if b[ks] == 'm' && std.bytes.eq(b[ks..k_e - 1], b"mcpServers") {
+            if std.bytes.eq(k, b"mcpServers") {
                 return 4
             }
-            if b[ks] == 'c' && std.bytes.eq(b[ks..k_e - 1], b"clientInfo") {
+            if std.bytes.eq(k, b"clientInfo") {
                 return 7
             }
             return 0
         }
         if klen == 15 {
-            if std.bytes.eq(b[ks..k_e - 1], b"protocolVersion") {
+            if std.bytes.eq(k, b"protocolVersion") {
                 return 5
             }
             return 0
         }
         if klen == 18 {
-            if std.bytes.eq(b[ks..k_e - 1], b"clientCapabilities") {
+            if std.bytes.eq(k, b"clientCapabilities") {
                 return 6
             }
             return 0
@@ -1809,35 +1813,34 @@ priv fn scan_params_object_fused(b: [u8], start: u64, mut idx: FusedRpcIndex, mu
 @overflow(wrap)
 priv fn classify_root_key(b: [u8], k_s: u64, k_e: u64, k_esc: bool) -> u8 {
     if !k_esc {
-        let ks = k_s + 1
-        let klen = (k_e - 1) - ks
+        let k = b[k_s + 1..k_e - 1]
+        let klen = k.len()
         if klen == 2 {
-            if b[ks] == 'i' && b[ks + 1] == 'd' {
+            if std.bytes.eq(k, b"id") {
                 return 2
             }
             return 0
         }
         if klen == 6 {
-            let c0 = b[ks]
-            if c0 == 'm' && b[ks + 1] == 'e' && b[ks + 2] == 't' && b[ks + 3] == 'h' && b[ks + 4] == 'o' && b[ks + 5] == 'd' {
+            if std.bytes.eq(k, b"method") {
                 return 3
             }
-            if c0 == 'p' && b[ks + 1] == 'a' && b[ks + 2] == 'r' && b[ks + 3] == 'a' && b[ks + 4] == 'm' && b[ks + 5] == 's' {
+            if std.bytes.eq(k, b"params") {
                 return 4
             }
-            if c0 == 'r' && b[ks + 1] == 'e' && b[ks + 2] == 's' && b[ks + 3] == 'u' && b[ks + 4] == 'l' && b[ks + 5] == 't' {
+            if std.bytes.eq(k, b"result") {
                 return 5
             }
             return 0
         }
         if klen == 7 {
-            if b[ks] == 'j' && b[ks + 1] == 's' && b[ks + 2] == 'o' && b[ks + 3] == 'n' && b[ks + 4] == 'r' && b[ks + 5] == 'p' && b[ks + 6] == 'c' {
+            if std.bytes.eq(k, b"jsonrpc") {
                 return 1
             }
             return 0
         }
         if klen == 5 {
-            if b[ks] == 'e' && b[ks + 1] == 'r' && b[ks + 2] == 'r' && b[ks + 3] == 'o' && b[ks + 4] == 'r' {
+            if std.bytes.eq(k, b"error") {
                 return 6
             }
             return 0
@@ -1869,12 +1872,12 @@ priv fn classify_root_key(b: [u8], k_s: u64, k_e: u64, k_esc: bool) -> u8 {
 /// JSON-RPC 2.0 root indexer, and ACP v1 `params` schema/field extractor.
 @inline
 @overflow(wrap)
-priv fn validate_and_index_rpc_fused(b: [u8], mut idx: FusedRpcIndex) -> bool {
+priv fn validate_and_index_rpc_fused(b: [u8], mut idx: FusedRpcIndex, mut ks: KeyStack) -> bool {
     let start = skip_json_ws(b, 0)
     if start >= b.len() {
         return false
     }
-    let ks = new_key_stack()
+    reset_key_stack(mut ks)
     if b[start] != 123 {
         let (ok, end_i) = scan_json_val_checked(b, start, 0, mut ks)
         return ok && skip_json_ws(b, end_i) == b.len()
@@ -1936,10 +1939,7 @@ priv fn validate_and_index_rpc_fused(b: [u8], mut idx: FusedRpcIndex) -> bool {
                 }
                 val_end = se
                 if !sesc {
-                    idx.jsonrpc_ok = (se - val_start == 5)
-                        && b[val_start + 1] == '2'
-                        && b[val_start + 2] == '.'
-                        && b[val_start + 3] == '0'
+                    idx.jsonrpc_ok = std.bytes.eq(b[val_start + 1..se - 1], b"2.0")
                 } else {
                     idx.jsonrpc_ok = json_key_equals_ascii(b, val_start, se, b"2.0")
                 }
@@ -2007,7 +2007,7 @@ priv fn validate_and_index_rpc_fused(b: [u8], mut idx: FusedRpcIndex) -> bool {
     }
 }
 
-/// Division-free small `u64` decimal writer (`0..=9999`), delegating `>= 10000` to `Bytes.push_u64`.
+/// Division-free small `u64` decimal writer (`0..=999999`), delegating `>= 1000000` to `Bytes.push_u64`.
 @inline
 @overflow(wrap)
 priv fn push_u64_fast(mut out: std.bytes.Bytes, x: u64) {
@@ -2039,6 +2039,34 @@ priv fn push_u64_fast(mut out: std.bytes.Bytes, x: u64) {
         let d2 = (lo * 103) >> 10
         let d3 = lo - (d2 * 10)
         let d: [u8; 4] = [(48 + d0).to_u8(), (48 + d1).to_u8(), (48 + d2).to_u8(), (48 + d3).to_u8()]
+        out.push_bytes(d)
+        return
+    }
+    if x < 100000 {
+        let d0 = (x * 429497) >> 32
+        let rem4 = x - (d0 * 10000)
+        let hi = (rem4 * 5243) >> 19
+        let lo = rem4 - (hi * 100)
+        let d1 = (hi * 103) >> 10
+        let d2 = hi - (d1 * 10)
+        let d3 = (lo * 103) >> 10
+        let d4 = lo - (d3 * 10)
+        let d: [u8; 5] = [(48 + d0).to_u8(), (48 + d1).to_u8(), (48 + d2).to_u8(), (48 + d3).to_u8(), (48 + d4).to_u8()]
+        out.push_bytes(d)
+        return
+    }
+    if x < 1000000 {
+        let top2 = (x * 429497) >> 32
+        let rem4 = x - (top2 * 10000)
+        let d0 = (top2 * 103) >> 10
+        let d1 = top2 - (d0 * 10)
+        let hi = (rem4 * 5243) >> 19
+        let lo = rem4 - (hi * 100)
+        let d2 = (hi * 103) >> 10
+        let d3 = hi - (d2 * 10)
+        let d4 = (lo * 103) >> 10
+        let d5 = lo - (d4 * 10)
+        let d: [u8; 6] = [(48 + d0).to_u8(), (48 + d1).to_u8(), (48 + d2).to_u8(), (48 + d3).to_u8(), (48 + d4).to_u8(), (48 + d5).to_u8()]
         out.push_bytes(d)
         return
     }
@@ -2083,9 +2111,9 @@ fn write_method_not_found_bytes(id: u64, b: [u8], method_span: SpanInfo, mut out
 /// `b` must be already trimmed with `trim_bom_ws_bytes` and non-empty.
 /// Returns the number of `\n`-terminated frames appended (`0`, `1`, or `2`).
 @overflow(wrap)
-fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) -> u64 {
+fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes, mut ks: KeyStack) -> u64 {
     let idx = empty_fused_rpc_index()
-    if !validate_and_index_rpc_fused(b, mut idx) {
+    if !validate_and_index_rpc_fused(b, mut idx, mut ks) {
         write_error_bytes(0, false, .ParseError, "malformed RFC 8259 JSON, duplicate key, lone surrogate, or nesting/key limit exceeded", mut out)
         return 1
     }
@@ -2102,7 +2130,7 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
     let id_val: u64 = 0
     if idx.has_id_key {
         if !idx.id_valid_u64 {
-            write_error_bytes(0, false, .InvalidRequest, "id must be a u64 integer in blood-acp v0.2.2", mut out)
+            write_error_bytes(0, false, .InvalidRequest, "id must be a u64 integer in blood-acp v0.2.3", mut out)
             return 1
         }
         has_id = true
@@ -2132,16 +2160,16 @@ fn write_agent_reply_bytes(b: [u8], agent_name: str, agent_version: str, mut out
         let sess_span = idx.sess_span
         let first_text = idx.first_text_span
         if !sess_span.has_escape && !first_text.has_escape {
-            let sess_len = sess_span.end - sess_span.start
-            let text_len = (first_text.end - 1) - (first_text.start + 1)
-            out.reserve(256 + sess_len + text_len)
-            out.push_str("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":")
-            out.push_bytes(b[sess_span.start..sess_span.end])
-            out.push_str(",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"echo(blood-acp): ")
-            out.push_bytes(b[first_text.start + 1..first_text.end - 1])
-            out.push_str("\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":")
+            let sess_slice = b[sess_span.start..sess_span.end]
+            let text_slice = b[first_text.start + 1..first_text.end - 1]
+            out.reserve(256 + sess_slice.len() + text_slice.len())
+            out.push_bytes(b"{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":")
+            out.push_bytes(sess_slice)
+            out.push_bytes(b",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"echo(blood-acp): ")
+            out.push_bytes(text_slice)
+            out.push_bytes(b"\"}}}}\n{\"jsonrpc\":\"2.0\",\"id\":")
             push_u64_fast(mut out, id_val)
-            out.push_str(",\"result\":{\"stopReason\":\"end_turn\"}}\n")
+            out.push_bytes(b",\"result\":{\"stopReason\":\"end_turn\"}}\n")
             return 2
         }
         out.push_str("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":")
@@ -2317,7 +2345,7 @@ fn parse_request_id(root: std.json.Cursor, raw_bytes: [u8]) -> (u64, bool) fails
     match id_field_opt {
         .Some(id_cur) => {
             let v = try { id_cur.as_u64()? } catch {
-                _ => fail .InvalidFrame { detail: "id must be a u64 integer in blood-acp v0.2.2" }
+                _ => fail .InvalidFrame { detail: "id must be a u64 integer in blood-acp v${SERVER_VERSION}" }
             }
             (v, true)
         }
@@ -2851,7 +2879,8 @@ pub fn handle_agent_line(line: str, agent_name: str, agent_version: str) -> Vec<
     }
     let out = std.bytes.Bytes.with_capacity(256)
     let scratch = std.bytes.Bytes.new()
-    let count = write_agent_reply_bytes(raw[start..end], agent_name, agent_version, mut out, mut scratch)
+    let ks = new_key_stack()
+    let count = write_agent_reply_bytes(raw[start..end], agent_name, agent_version, mut out, mut scratch, mut ks)
     if count == 0 {
         return []
     }
@@ -3228,15 +3257,16 @@ pub fn send_cancel(session_id: str) -> () needs { Transport } fails { AcpError }
 }
 
 const STDIO_BUF_CAP: u64 = 65536
-const STDIO_FLUSH_HIGH_WATER: u64 = 61440
+const STDIO_OUT_CAP: u64 = 131072
+const STDIO_FLUSH_HIGH_WATER: u64 = 122880
 
 @inline
-fn append_stdio_line_reply(line_bytes: [u8], mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes) -> u64 {
+fn append_stdio_line_reply(line_bytes: [u8], mut out: std.bytes.Bytes, mut scratch: std.bytes.Bytes, mut ks: KeyStack) -> u64 {
     let (start, end) = trim_bom_ws_bytes(line_bytes)
     if start >= end {
         return 0
     }
-    let _ = write_agent_reply_bytes(line_bytes[start..end], "blood-acp-echo", SERVER_VERSION, mut out, mut scratch)
+    let _ = write_agent_reply_bytes(line_bytes[start..end], "blood-acp-echo", SERVER_VERSION, mut out, mut scratch, mut ks)
     1
 }
 
@@ -3255,25 +3285,28 @@ fn flush_stdio_out(mut out: std.bytes.Bytes) -> () needs { std.sys.Stdio } fails
 fn emit_line_replies(line_bytes: [u8]) -> u64 needs { std.sys.Stdio } fails { AcpError } {
     let out = std.bytes.Bytes.with_capacity(256)
     let scratch = std.bytes.Bytes.new()
-    let handled = append_stdio_line_reply(line_bytes, mut out, mut scratch)
+    let ks = new_key_stack()
+    let handled = append_stdio_line_reply(line_bytes, mut out, mut scratch, mut ks)
     flush_stdio_out(mut out)?
     handled
 }
 
 /// Run the echo agent incrementally over NDJSON lines read from `std.sys.Stdio`.
-/// Uses 64 KiB read/write buffers, draining all complete frames per OS read chunk into `out`
-/// and flushing at chunk completion (or 60 KiB high-water) for zero-deadlock ping-pong and fast pipelining.
+/// Uses a 64 KiB read buffer, 128 KiB write buffer, and reusable KeyStack state, draining all complete frames per OS read chunk
+/// into `out` and flushing at chunk completion (or 120 KiB high-water) for zero-deadlock ping-pong and fast pipelining.
+@overflow(wrap)
 pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } {
     let pending = std.bytes.Bytes.new()
     let chunk = std.bytes.Bytes.with_capacity(STDIO_BUF_CAP)
-    let out = std.bytes.Bytes.with_capacity(STDIO_BUF_CAP)
+    let out = std.bytes.Bytes.with_capacity(STDIO_OUT_CAP)
     let scratch = std.bytes.Bytes.new()
+    let ks = new_key_stack()
     let handled: u64 = 0
     let scan_from: u64 = 0
     loop {
         chunk.clear()
         let n = try {
-            std.sys.Stdio.read_in(mut chunk)?
+            std.sys.Stdio.read_in_max(mut chunk, STDIO_BUF_CAP)?
         } catch {
             e => fail .InvalidFrame { detail: "stdin read error: $e" }
         }
@@ -3282,7 +3315,7 @@ pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } 
                 if pending.len() > 1048576 {
                     fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
                 }
-                handled += append_stdio_line_reply(pending.view_of(), mut out, mut scratch)
+                handled += append_stdio_line_reply(pending.view_of(), mut out, mut scratch, mut ks)
                 pending.clear()
                 flush_stdio_out(mut out)?
             }
@@ -3301,7 +3334,7 @@ pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } 
                     flush_stdio_out(mut out)?
                     fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
                 }
-                handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch)
+                handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch, mut ks)
                 if out.len() >= STDIO_FLUSH_HIGH_WATER {
                     flush_stdio_out(mut out)?
                 }
@@ -3331,7 +3364,7 @@ pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } 
                     flush_stdio_out(mut out)?
                     fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
                 }
-                handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch)
+                handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch, mut ks)
                 if out.len() >= STDIO_FLUSH_HIGH_WATER {
                     flush_stdio_out(mut out)?
                 }
@@ -3360,11 +3393,142 @@ pub fn run_stdio_echo_agent() -> u64 needs { std.sys.Stdio } fails { AcpError } 
     handled
 }
 
-/// Direct `[u8]` -> `Bytes` ACP v1 NDJSON dispatcher (used by WASM C-ABI and `blood bench`).
-/// Skips `str`, `Vec<str>`, `std.text.join`, and `std.bytes.of_str` intermediate allocations.
-pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
-    let len = input.len()
+@inline
+fn flush_posix_out(mut out: std.bytes.Bytes) -> () needs { std.os.Libc } fails { AcpError } {
+    if out.is_empty() {
+        return
+    }
+    let view = out.view_of()
+    let total = view.len()
+    let written: u64 = 0
+    while written < total {
+        let w = try {
+            std.os.Libc.write(1, view[written..total])?
+        } catch {
+            std.os.Errno { code } => {
+                if code == 4 {
+                    continue
+                }
+                fail .InvalidFrame { detail: "stdout write errno $code" }
+            }
+        }
+        if w <= 0 {
+            fail .InvalidFrame { detail: "stdout closed during write" }
+        }
+        written += w.to_u64()
+    }
+    out.clear()
+}
+
+/// High-throughput POSIX raw fd 0/1 echo agent using `std.os.Libc.read`/`write` with a 64 KiB read buffer,
+/// 128 KiB write buffer (120 KiB flush watermark), and reusable `KeyStack` state (bypasses `Stdio` effect overhead on Linux and macOS).
+@overflow(wrap)
+pub fn run_posix_stdio_echo_agent() -> u64 needs { std.os.Libc } fails { AcpError } {
+    let pending = std.bytes.Bytes.new()
+    let chunk = std.Vec.zeroed_u8(STDIO_BUF_CAP)
+    let out = std.bytes.Bytes.with_capacity(STDIO_OUT_CAP)
     let scratch = std.bytes.Bytes.new()
+    let ks = new_key_stack()
+    let handled: u64 = 0
+    let scan_from: u64 = 0
+    loop {
+        let n_signed = try {
+            std.os.Libc.read(0, mut chunk.view_of_mut())?
+        } catch {
+            std.os.Errno { code } => {
+                if code == 4 {
+                    continue
+                }
+                fail .InvalidFrame { detail: "stdin read errno $code" }
+            }
+        }
+        if n_signed <= 0 {
+            if !pending.is_empty() {
+                if pending.len() > 1048576 {
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                handled += append_stdio_line_reply(pending.view_of(), mut out, mut scratch, mut ks)
+                pending.clear()
+                flush_posix_out(mut out)?
+            }
+            break
+        }
+        let vlen = n_signed.to_u64()
+        let view = chunk.view_range(0, vlen)
+        if pending.is_empty() {
+            let line_start: u64 = 0
+            loop {
+                let nl = std.bytes.find_byte(view, line_start, vlen, '\n')
+                if nl >= vlen {
+                    break
+                }
+                if nl - line_start > 1048576 {
+                    flush_posix_out(mut out)?
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                handled += append_stdio_line_reply(view[line_start..nl], mut out, mut scratch, mut ks)
+                if out.len() >= STDIO_FLUSH_HIGH_WATER {
+                    flush_posix_out(mut out)?
+                }
+                line_start = nl + 1
+            }
+            flush_posix_out(mut out)?
+            if line_start < vlen {
+                let rem = vlen - line_start
+                if rem > 1048576 {
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                pending.push_bytes(view[line_start..vlen])
+                scan_from = rem
+            }
+        } else {
+            pending.push_bytes(view)
+            let pview = pending.view_of()
+            let pvlen = pview.len()
+            let line_start: u64 = 0
+            let search_at = scan_from
+            loop {
+                let nl = std.bytes.find_byte(pview, search_at, pvlen, '\n')
+                if nl >= pvlen {
+                    break
+                }
+                if nl - line_start > 1048576 {
+                    flush_posix_out(mut out)?
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                handled += append_stdio_line_reply(pview[line_start..nl], mut out, mut scratch, mut ks)
+                if out.len() >= STDIO_FLUSH_HIGH_WATER {
+                    flush_posix_out(mut out)?
+                }
+                line_start = nl + 1
+                search_at = line_start
+            }
+            flush_posix_out(mut out)?
+            if line_start == pvlen {
+                pending.clear()
+                scan_from = 0
+            } else if line_start > 0 {
+                let rem = pvlen - line_start
+                if rem > 1048576 {
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+                pending.consume(line_start)
+                scan_from = rem
+            } else {
+                scan_from = pvlen
+                if scan_from > 1048576 {
+                    fail .InvalidFrame { detail: "NDJSON frame exceeds 1 MiB limit" }
+                }
+            }
+        }
+    }
+    handled
+}
+
+/// Internal NDJSON byte dispatcher reusing caller-owned `scratch` and `KeyStack` across calls.
+@inline
+priv fn dispatch_ndjson_bytes_with_state(input: [u8], mut out_buf: std.bytes.Bytes, mut scratch: std.bytes.Bytes, mut ks: KeyStack) {
+    let len = input.len()
     let first_nl = std.bytes.find_byte(input, 0, len, '\n')
     if first_nl < len {
         let pos: u64 = 0
@@ -3373,7 +3537,7 @@ pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
             let seg = input[pos..nl]
             let (s, e) = trim_bom_ws_bytes(seg)
             if s < e {
-                let _ = write_agent_reply_bytes(seg[s..e], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch)
+                let _ = write_agent_reply_bytes(seg[s..e], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch, mut ks)
             }
             pos = nl + 1
             if pos >= len {
@@ -3384,7 +3548,7 @@ pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
                 let tail = input[pos..len]
                 let (ts, te) = trim_bom_ws_bytes(tail)
                 if ts < te {
-                    let _ = write_agent_reply_bytes(tail[ts..te], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch)
+                    let _ = write_agent_reply_bytes(tail[ts..te], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch, mut ks)
                 }
                 break
             }
@@ -3396,7 +3560,15 @@ pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
         write_error_bytes(0, false, .InvalidRequest, "empty JSON-RPC line", mut out_buf)
         return
     }
-    let _ = write_agent_reply_bytes(input[start..end], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch)
+    let _ = write_agent_reply_bytes(input[start..end], "blood-acp-wasm", SERVER_VERSION, mut out_buf, mut scratch, mut ks)
+}
+
+/// Direct `[u8]` -> `Bytes` ACP v1 NDJSON dispatcher (used by WASM C-ABI and `blood bench`).
+/// Skips `str`, `Vec<str>`, `std.text.join`, and `std.bytes.of_str` intermediate allocations.
+pub fn dispatch_ndjson_bytes(input: [u8], mut out_buf: std.bytes.Bytes) {
+    let scratch = std.bytes.Bytes.new()
+    let ks = new_key_stack()
+    dispatch_ndjson_bytes_with_state(input, mut out_buf, mut scratch, mut ks)
 }
 
 /// Pure Blood frame-dispatch entry returning concatenated NDJSON output (used by CLI & WASM).
@@ -3415,10 +3587,12 @@ pub fn bench_dispatch_prompt(mut b: std.perf.Bencher) -> u64 {
     let frame: [u8] = "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"sess_01\",\"prompt\":[{\"type\":\"text\",\"text\":\"ping from ACP bench\"}]}}\n"
     b.set_bytes_per_iter(frame.len())
     let out = std.bytes.Bytes.with_capacity(512)
+    let scratch = std.bytes.Bytes.new()
+    let ks = new_key_stack()
     let acc: u64 = 0
     while b.step() {
         out.clear()
-        dispatch_ndjson_bytes(frame, mut out)
+        dispatch_ndjson_bytes_with_state(frame, mut out, mut scratch, mut ks)
         acc = acc.wrapping_add(out.len())
     }
     acc
@@ -4065,10 +4239,10 @@ test "escaped unicode method and params, u64::MAX vs overflow id, trailing promp
     assert a1 == a0
 }
 
-test "v0.2.2 SERVER_VERSION, duplicate keys, lone surrogates, fused params precedence, and zero-alloc invariants" {
-    assert SERVER_VERSION == "0.2.2"
+test "v0.2.3 SERVER_VERSION, duplicate keys, lone surrogates, fused params precedence, and zero-alloc invariants" {
+    assert SERVER_VERSION == "0.2.3"
     let init_wasm = dispatch_ndjson("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}\n")
-    assert init_wasm.contains("\"version\":\"0.2.2\"")
+    assert init_wasm.contains("\"version\":\"0.2.3\"")
 
     // 1. Duplicate keys rejected (-32700, id:null) at root, params, nested objects, \uXXXX-escaped, surrogate-pair emoji, and >20-key objects
     let dk_root_esc = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/new\",\"\\u006dethod\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.2")
@@ -4262,7 +4436,21 @@ test "v0.2.2 SERVER_VERSION, duplicate keys, lone surrogates, fused params prece
     let ov_dup_plain = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":304,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200},\"k150\":2}}}", "a", "0.2.2")
     assert ov_dup_plain.len() == 1
     assert ov_dup_plain[0].contains("-32700")
-    let ov_dup_esc = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":305,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200},\"\\u006b150\":2}}}", "a", "0.2.2")
+    let ov_dup_esc = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":305,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\",\"bag\":{${k200},\"\\u006b150\":2}}}", "a", "0.2.3")
     assert ov_dup_esc.len() == 1
     assert ov_dup_esc[0].contains("-32700")
+
+    // 8. push_u64_fast 4/5/6/7-digit boundary IDs
+    let id_9999 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":9999,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.3")
+    assert id_9999.len() == 1 && id_9999[0].contains("\"id\":9999")
+    let id_10000 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":10000,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.3")
+    assert id_10000.len() == 1 && id_10000[0].contains("\"id\":10000")
+    let id_99999 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":99999,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.3")
+    assert id_99999.len() == 1 && id_99999[0].contains("\"id\":99999")
+    let id_100000 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":100000,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.3")
+    assert id_100000.len() == 1 && id_100000[0].contains("\"id\":100000")
+    let id_999999 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":999999,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.3")
+    assert id_999999.len() == 1 && id_999999[0].contains("\"id\":999999")
+    let id_1000000 = handle_agent_line("{\"jsonrpc\":\"2.0\",\"id\":1000000,\"method\":\"session/new\",\"params\":{\"cwd\":\"/a\"}}", "a", "0.2.3")
+    assert id_1000000.len() == 1 && id_1000000[0].contains("\"id\":1000000")
 }

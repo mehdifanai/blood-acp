@@ -6,22 +6,22 @@
   <img src="docs/assets/logo-dark.svg" alt="blood-acp" width="380" />
 </picture>
 
-A `205.0 KiB` native &amp; `23.1 KiB` Brotli WASM Agent Client Protocol (ACP v1) SDK in pure [Blood](https://blood-lang.org).
+A `203.0 KiB` native &amp; `23.4 KiB` Brotli WASM Agent Client Protocol (ACP v1) SDK in pure [Blood](https://blood-lang.org) — `82.3 ns/iter` (`1,714 MB/s`), `0` allocs/frame, `0` WASM host imports.
 
 [Live Playground](https://blood-acp.pages.dev/) · [Benchmarks](#benchmarks) · [Why Algebraic Effects?](#why-blood-swap-transport-effects-without-a-mocking-framework) · [Quick Start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/mehdifanai/blood-acp/releases)
 
 <p>
-  <a href="https://github.com/mehdifanai/blood-acp/releases"><img src="https://img.shields.io/badge/Release-v0.2.2-dc1f3a" alt="Release v0.2.2" /></a>
+  <a href="https://github.com/mehdifanai/blood-acp/releases"><img src="https://img.shields.io/badge/Release-v0.2.3-dc1f3a" alt="Release v0.2.3" /></a>
   <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.28-dc1f3a" alt="Blood 0.0.28" /></a>
   <a href="https://github.com/mehdifanai/blood-acp/actions"><img src="https://github.com/mehdifanai/blood-acp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
-  <a href="https://blood-acp.pages.dev/"><img src="https://img.shields.io/badge/WASM-23.1_KiB_br_%7C_0_imports-141312?labelColor=dc1f3a" alt="23.1 KiB Brotli WASM, 0 host imports" /></a>
+  <a href="https://blood-acp.pages.dev/"><img src="https://img.shields.io/badge/WASM-23.4_KiB_br_%7C_0_imports-141312?labelColor=dc1f3a" alt="23.4 KiB Brotli WASM, 0 host imports" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-141312" alt="MIT License" /></a>
 </p>
 
 </div>
 
 > [!NOTE]
-> Pre-alpha (`v0.2.2`) on Blood `v0.0.28`. `blood-acp` implements a fused single-pass RFC 8259 byte engine (`57/57` conformance, duplicate-key &amp; lone-surrogate checks, `0` steady-state heap allocs/frame) and `camelCase` JSON-RPC 2.0 NDJSON framing for core ACP v1 (`initialize`, `session/new`, `session/prompt`, `session/update`, `session/cancel`), verified on Linux, macOS Apple Silicon (`arm64`), and Windows (`x64`).
+> Pre-alpha (`v0.2.3`) on Blood `v0.0.28`. `blood-acp` implements a fused single-pass RFC 8259 byte engine (`82.3 ns/iter` Windows / `88.1 ns/iter` macOS, `57/57` strict-profile conformance, duplicate-key &amp; lone-surrogate checks, `0` steady-state heap allocs/frame) and `camelCase` JSON-RPC 2.0 NDJSON framing for core ACP v1 (`initialize`, `session/new`, `session/prompt`, `session/update`, `session/cancel`), verified on Linux, macOS Apple Silicon (`arm64`), and Windows (`x64`).
 
 ---
 
@@ -29,11 +29,11 @@ A `205.0 KiB` native &amp; `23.1 KiB` Brotli WASM Agent Client Protocol (ACP v1)
 
 <p align="center">
   <a href="https://blood-acp.pages.dev/">
-    <img src="docs/assets/hero_motion.gif" alt="blood-acp v0.2.2 duplex algebraic-effect transport animation, live benchmark race, and zero-import WASM dispatch" width="100%" />
+    <img src="docs/assets/hero_motion.gif" alt="blood-acp v0.2.3 duplex algebraic-effect transport animation, live benchmark race, and zero-import WASM dispatch" width="100%" />
   </a>
 </p>
 
-Live Playground (`23.1 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
+Live Playground (`23.4 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev](https://blood-acp.pages.dev/) (Cloudflare Pages) · [mehdifanai.github.io/blood-acp](https://mehdifanai.github.io/blood-acp/) (GitHub Pages)
 
 <details>
 <summary>Live browser playground recording &amp; Light/Dark screenshots</summary>
@@ -53,7 +53,7 @@ Live Playground (`23.1 KiB` Brotli WASM, `0` host imports): [blood-acp.pages.dev
 
 ## Why Blood? Swap Transport Effects Without a Mocking Framework
 
-All client JSON-RPC I/O sits behind an explicit algebraic-effect `service Transport` boundary. The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`, without a mocking framework or monkey-patching (while the native echo agent and `23.1 KiB` Brotli WASM entry point share the same parser and dispatcher directly):
+All client JSON-RPC I/O sits behind an explicit algebraic-effect `service Transport` boundary. The same client handlers (`client_initialize`, `client_new_session`, `client_send_prompt`) execute unmodified over OS stdio in production and over pure in-memory layers in `blood test`, without a mocking framework or monkey-patching. The native echo agent (`run_stdio_echo_agent` via `std.sys.Stdio` on Windows; `run_posix_stdio_echo_agent` via raw POSIX fd `0`/`1` `std.os.Libc` on Linux/macOS, bypassing `Stdio` effect overhead) and the `23.4 KiB` Brotli WASM entry point share the same parser and dispatcher directly:
 
 ```blood
 // Production: stateful AcpClient preserves unread trailing bytes across turns
@@ -80,21 +80,22 @@ provide { MockPromptTransport } {
 ## Benchmarks
 
 <p align="center">
-  <img src="docs/assets/benchmarks.svg" alt="blood-acp v0.2.2 benchmark comparison against C++20, Rust stdlib, Rust serde_json, TypeScript SDK, and Python SDK" width="100%" />
+  <img src="docs/assets/benchmarks.svg" alt="blood-acp v0.2.3 benchmark comparison against C++20, Rust stdlib, Rust serde_json, TypeScript SDK, and Python SDK" width="100%" />
 </p>
 
-Every compiled peer passes the identical `57/57` strict-profile conformance gate (`-O3 LTO`, `64 KiB` stdio; `> 1.00×` = Blood faster, `< 1.00×` = peer faster):
+Every compiled peer passes the identical `57/57` strict-profile conformance gate (`-O3 LTO`, `> 1.00×` = Blood faster, `< 1.00×` = peer faster):
 
 | Target (`session/prompt` live stdio) | macOS arm64 (`50k` pipe) | Windows x64 (`10k` stream) | Cold Start (macOS / Win) | Artifact |
 |---|---:|---:|---:|---:|
-| **`blood-acp` (`v0.2.2`, pure Blood)** | **`3.29M /s` (`1.00×`)** | **`229k /s` (`1.00×`)** | **`2.07 ms` / `5.75 ms`** | **`23.1 KiB` br WASM · `205 KiB` exe** |
-| C++20 (`-O3 -flto`, `57/57`) | `3.71M /s` (`0.89×`) | `283k /s` (`0.81×`) | `1.44 ms` / `5.54 ms` | `54 KiB` dyn / `145 KiB` exe |
-| Rust stdlib (`-O3 LTO`, `57/57`) | `3.84M /s` (`0.86×`) | `238k /s` (`0.96×`) | `1.63 ms` / `6.17 ms` | `312 KiB` / `139 KiB` exe |
-| Rust `serde_json` (`-O3 LTO`, `57/57`) | `1.59M /s` (`2.07×`) | — | `1.75 ms` / — | `344 KiB` Mach-O |
-| TypeScript (`@agentclientprotocol/sdk`) | — | `29.1k /s` (`7.89×`) | — / `180.9 ms` (`31.5×`) | `11.3 MiB` + Node |
-| Python (`agent-client-protocol`) | — | `4.7k /s` (`48.7×`) | — / `960.6 ms` (`167×`) | `24.7 MiB` + Python |
+| **`blood-acp` (`v0.2.3`, pure Blood)** | **`3.32M /s` (`1.00×`)** | **`485k /s` (`1.00×`)** | **`1.65 ms` / `3.53 ms`** | **`23.4 KiB` br WASM · `203 KiB` exe** |
+| C++20 (`-O3 -flto`, `57/57`) | `4.14M /s` (`0.80×`) | `545k /s` (`0.89×`) | `0.99 ms` / `3.38 ms` | `54 KiB` dyn / `145 KiB` exe |
+| Rust stdlib (`-O3 LTO`, `57/57`) | `4.04M /s` (`0.82×`) | `483k /s` (`1.00×`) | `1.21 ms` / `3.85 ms` | `312 KiB` / `139 KiB` exe |
+| Rust `serde_json` (`-O3 LTO`, `57/57`) | `1.65M /s` (`2.02×`) | — | `1.28 ms` / — | `344 KiB` Mach-O |
+| TypeScript (`@agentclientprotocol/sdk`) | — | `71.5k /s` (`6.78×`) | — / `100.0 ms` (`28.3×`) | `11.3 MiB` + Node |
+| Python (`agent-client-protocol`) | — | `11.3k /s` (`42.9×`) | — / `566.8 ms` (`161×`) | `24.7 MiB` + Python |
 
-Full methodology, 1-by-1 RTT tables (macOS `session/prompt` `114.6k /s`, on par with C++20 at `1.01×` and `1.16×` vs `serde_json`), `blood bench` (`91.5 ns/iter` macOS arm64 / `184.1 ns/iter` Windows x64), WASM micro-benchmarks, `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
+- **Highlights (`v0.2.3`):** Reused-state in-process `blood bench` (`dispatch_ndjson_bytes_with_state`) reaches **`82.27 ns/iter` (`1,713.9 MB/s`)** on Windows x64 and **`88.13 ns/iter` (`1,599.9 MB/s`)** on macOS arm64; Windows `10k` unthrottled pipe reaches **`1.29M /s`** (`1.02×` Rust stdlib, `0.96×` C++20; Blood uses a `128 KiB` output buffer / `120 KiB` flush watermark vs `64 KiB` / `60 KiB` in compiled peers); macOS 1-by-1 `session/prompt` RTT hits **`126.0k /s`** (`1.11×` Rust stdlib, `1.20×` `serde_json`, `0.90×` C++20); in-process WASM reaches **`1.01M–1.59M /s`** (Win) and **`1.33M–3.48M /s`** (macOS).
+- Full methodology, 1-by-1 RTT tables, WASM micro-benchmarks, `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
 
 ---
 
@@ -120,10 +121,10 @@ Pipe official ACP v1 NDJSON frames incrementally into `examples/echo_agent.blood
 ### 2. Build Native Binary or Standalone WASM
 
 ```bash
-# Native standalone release binary (~205.0 KiB Win x64 / ~229.1 KiB macOS arm64)
+# Native standalone release binary (~203.0 KiB Win x64 / ~213.0 KiB macOS arm64)
 blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood
 
-# Standalone WebAssembly binary (23.1 KiB Brotli, 0 host imports; on macOS install `brew install lld`)
+# Standalone WebAssembly binary (23.4 KiB Brotli, 0 host imports; on macOS install `brew install lld`)
 blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 
@@ -151,7 +152,7 @@ blood_free(outPtr, 4096);
 
 ## ACP v1 Coverage &amp; Roadmap
 
-| Method | Direction | Status (`v0.2.2`) | Roadmap |
+| Method | Direction | Status (`v0.2.3`) | Roadmap |
 |---|---|---|---|
 | `initialize` | Client → Agent | Implemented | `protocolVersion`, `clientCapabilities.fs`, `clientInfo`, `agentInfo` |
 | `session/new` | Client → Agent | Implemented | `cwd`, `mcpServers` count, returns `sessionId` |
