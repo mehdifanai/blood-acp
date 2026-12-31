@@ -1,0 +1,371 @@
+{
+  "schema": "blood_acp.bench_summary.v2",
+  "version": "0.2.2",
+  "captured_at": "2026-12-31T06:43:21.230Z",
+  "host": {
+    "os": "win32/x64",
+    "platform": "Windows x64"
+  },
+  "compilers_and_runtimes": {
+    "blood": "blood 0.0.28",
+    "rustc": "rustc 1.89.0",
+    "clangxx": "clang version 23.1.7",
+    "node": "Node.js v24 (win32/x64)"
+  },
+  "convention": "> 1.00x = blood-acp faster, < 1.00x = peer faster (cold start: peer_p50 / blood_p50; throughput: blood_fps / peer_fps)",
+  "conformance": {
+    "blood": "57/57",
+    "rust": "57/57",
+    "cpp20": "57/57"
+  },
+  "artifacts": {
+    "blood_wasm_brotli_bytes": 23457,
+    "blood_wasm_gzip_bytes": 28769,
+    "blood_wasm_raw_bytes": 83662,
+    "blood_wasm_host_imports": 0,
+    "blood_native_exe_bytes": 208896,
+    "rust_stdlib_exe_bytes": 141824,
+    "cpp20_stdlib_exe_bytes": 147968
+  },
+  "binary_sizes_bytes": {
+    "blood-acp (Native 0.2.2, Blood 0.0.28)": 208896,
+    "Rust 1.89.0 stdlib (-O3 LTO)": 141824,
+    "C++20 clang++ 23.1.7 (-O3 LTO)": 147968
+  },
+  "blood_bench_in_process": {
+    "name": "blood_acp.bench_dispatch_prompt",
+    "flags": "-O3",
+    "median_ns_per_iter": 178.3,
+    "p95_ns_per_iter": 181.7,
+    "mb_per_sec": 790.7,
+    "steady_state_heap_allocs_per_frame": 0
+  },
+  "cold_start_to_first_initialize_15_runs": [
+    {
+      "target": "blood-acp (WASM in-process)",
+      "runs": 15,
+      "p50_ms": 0.35,
+      "p95_ms": 0.46,
+      "mean_ms": 0.36,
+      "min_ms": 0.28,
+      "max_ms": 0.46,
+      "note": "compile + instantiate + first initialize dispatch in running Node v24 (no OS process spawn)"
+    },
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "runs": 15,
+      "p50_ms": 6.29,
+      "p95_ms": 6.81,
+      "mean_ms": 6.27,
+      "min_ms": 5.54,
+      "max_ms": 6.81,
+      "binary_bytes": 208896,
+      "blood_ratio": 1
+    },
+    {
+      "target": "Rust 1.89.0 stdlib (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 6.03,
+      "p95_ms": 6.59,
+      "mean_ms": 6.05,
+      "min_ms": 5.55,
+      "max_ms": 6.59,
+      "binary_bytes": 141824,
+      "blood_ratio": 0.96
+    },
+    {
+      "target": "C++20 clang++ 23.1.7 (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 5.36,
+      "p95_ms": 6.4,
+      "mean_ms": 5.45,
+      "min_ms": 5.05,
+      "max_ms": 6.4,
+      "binary_bytes": 147968,
+      "blood_ratio": 0.85
+    },
+    {
+      "target": "TypeScript @agentclientprotocol/sdk 2.16.1",
+      "runs": 15,
+      "p50_ms": 180.37,
+      "p95_ms": 197.24,
+      "mean_ms": 183.71,
+      "min_ms": 177.14,
+      "max_ms": 197.24,
+      "blood_ratio": 28.68
+    },
+    {
+      "target": "Python agent-client-protocol 1.2.0",
+      "runs": 15,
+      "p50_ms": 971.01,
+      "p95_ms": 1002.01,
+      "mean_ms": 969.13,
+      "min_ms": 936.66,
+      "max_ms": 1002.01,
+      "blood_ratio": 154.37
+    }
+  ],
+  "cold_start": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "runs": 15,
+      "p50_ms": 6.29,
+      "p95_ms": 6.81,
+      "mean_ms": 6.27,
+      "min_ms": 5.54,
+      "max_ms": 6.81,
+      "binary_bytes": 208896,
+      "blood_ratio": 1
+    },
+    {
+      "target": "Rust 1.89.0 stdlib (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 6.03,
+      "p95_ms": 6.59,
+      "mean_ms": 6.05,
+      "min_ms": 5.55,
+      "max_ms": 6.59,
+      "binary_bytes": 141824,
+      "blood_ratio": 0.96
+    },
+    {
+      "target": "C++20 clang++ 23.1.7 (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 5.36,
+      "p95_ms": 6.4,
+      "mean_ms": 5.45,
+      "min_ms": 5.05,
+      "max_ms": 6.4,
+      "binary_bytes": 147968,
+      "blood_ratio": 0.85
+    },
+    {
+      "target": "TypeScript @agentclientprotocol/sdk 2.16.1",
+      "runs": 15,
+      "p50_ms": 180.37,
+      "p95_ms": 197.24,
+      "mean_ms": 183.71,
+      "min_ms": 177.14,
+      "max_ms": 197.24,
+      "blood_ratio": 28.68
+    },
+    {
+      "target": "Python agent-client-protocol 1.2.0",
+      "runs": 15,
+      "p50_ms": 971.01,
+      "p95_ms": 1002.01,
+      "mean_ms": 969.13,
+      "min_ms": 936.66,
+      "max_ms": 1002.01,
+      "blood_ratio": 154.37
+    }
+  ],
+  "stdio_pipelined_10000_frames": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 41.33,
+        "frames_per_sec": 241978,
+        "us_per_frame": 4.13,
+        "p50_us": 238,
+        "p95_us": 431.7,
+        "blood_ratio": 1
+      }
+    },
+    {
+      "target": "Rust 1.89.0 stdlib (-O3 LTO)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 42.65,
+        "frames_per_sec": 234445,
+        "us_per_frame": 4.27,
+        "p50_us": 222.7,
+        "p95_us": 398.3,
+        "blood_ratio": 1.03
+      }
+    },
+    {
+      "target": "C++20 clang++ 23.1.7 (-O3 LTO)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 35.96,
+        "frames_per_sec": 278072,
+        "us_per_frame": 3.6,
+        "p50_us": 214.1,
+        "p95_us": 311.4,
+        "blood_ratio": 0.87
+      }
+    },
+    {
+      "target": "TypeScript @agentclientprotocol/sdk 2.16.1",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 396.14,
+        "frames_per_sec": 25244,
+        "us_per_frame": 39.61,
+        "p50_us": 2142.2,
+        "p95_us": 4979.7,
+        "blood_ratio": 9.59
+      }
+    },
+    {
+      "target": "Python agent-client-protocol 1.2.0",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 2117.27,
+        "frames_per_sec": 4723,
+        "us_per_frame": 211.73,
+        "p50_us": 13471.3,
+        "p95_us": 17110.2,
+        "blood_ratio": 51.23
+      }
+    }
+  ],
+  "stdio_rtt_1000_frames": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 22135,
+        "us_per_frame": 45.2,
+        "p50_us": 42,
+        "p95_us": 67.8,
+        "blood_ratio": 1
+      },
+      "session_prompt": {
+        "frames_per_sec": 22898,
+        "us_per_frame": 43.7,
+        "p50_us": 39.2,
+        "p95_us": 58.6,
+        "blood_ratio": 1
+      }
+    },
+    {
+      "target": "Rust 1.89.0 stdlib (-O3 LTO)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 22282,
+        "us_per_frame": 44.9,
+        "p50_us": 39.5,
+        "p95_us": 69.8,
+        "blood_ratio": 0.99
+      },
+      "session_prompt": {
+        "frames_per_sec": 22789,
+        "us_per_frame": 43.9,
+        "p50_us": 39.7,
+        "p95_us": 61.6,
+        "blood_ratio": 1
+      }
+    },
+    {
+      "target": "C++20 clang++ 23.1.7 (-O3 LTO)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 23011,
+        "us_per_frame": 43.5,
+        "p50_us": 37.5,
+        "p95_us": 66,
+        "blood_ratio": 0.96
+      },
+      "session_prompt": {
+        "frames_per_sec": 22409,
+        "us_per_frame": 44.6,
+        "p50_us": 39.2,
+        "p95_us": 63.5,
+        "blood_ratio": 1.02
+      }
+    },
+    {
+      "target": "TypeScript @agentclientprotocol/sdk 2.16.1",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 5962,
+        "us_per_frame": 167.7,
+        "p50_us": 125,
+        "p95_us": 325.9,
+        "blood_ratio": 3.71
+      },
+      "session_prompt": {
+        "frames_per_sec": 5538,
+        "us_per_frame": 180.6,
+        "p50_us": 151.2,
+        "p95_us": 272.7,
+        "blood_ratio": 4.13
+      }
+    },
+    {
+      "target": "Python agent-client-protocol 1.2.0",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 1385,
+        "us_per_frame": 721.9,
+        "p50_us": 660.5,
+        "p95_us": 1179.1,
+        "blood_ratio": 15.98
+      },
+      "session_prompt": {
+        "frames_per_sec": 1289,
+        "us_per_frame": 776.1,
+        "p50_us": 738.1,
+        "p95_us": 1234,
+        "blood_ratio": 17.76
+      }
+    }
+  ],
+  "wasm_in_process_10000_frames": {
+    "compile_ms": 0.23,
+    "instantiate_ms": 0.04,
+    "session/cancel": {
+      "iterations": 10000,
+      "input_bytes": 76,
+      "output_bytes": 0,
+      "total_ms": 19.47,
+      "frames_per_sec": 513685,
+      "p50_us": 1.3,
+      "p95_us": 2.3
+    },
+    "malformed": {
+      "iterations": 10000,
+      "input_bytes": 19,
+      "output_bytes": 110,
+      "total_ms": 15.2,
+      "frames_per_sec": 658064,
+      "p50_us": 1.3,
+      "p95_us": 1.5
+    },
+    "session/new": {
+      "iterations": 10000,
+      "input_bytes": 98,
+      "output_bytes": 64,
+      "total_ms": 17.28,
+      "frames_per_sec": 578677,
+      "p50_us": 1.4,
+      "p95_us": 1.6
+    },
+    "session/prompt": {
+      "iterations": 10000,
+      "input_bytes": 139,
+      "output_bytes": 258,
+      "total_ms": 18.81,
+      "frames_per_sec": 531624,
+      "p50_us": 1.6,
+      "p95_us": 1.8
+    },
+    "initialize": {
+      "iterations": 10000,
+      "input_bytes": 211,
+      "output_bytes": 215,
+      "total_ms": 19.98,
+      "frames_per_sec": 500558,
+      "p50_us": 1.7,
+      "p95_us": 2
+    }
+  }
+}

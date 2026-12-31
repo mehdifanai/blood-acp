@@ -17,6 +17,7 @@ blood test
 blood test --release
 blood bench
 blood build --release --opt 3 --lto full -o bench/echo_agent_blood examples/echo_agent.blood
+node bench/conformance.mjs --peer blood=./bench/echo_agent_blood
 blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 node bench/bench_wasm.mjs docs/blood_acp.wasm 2000
 ```

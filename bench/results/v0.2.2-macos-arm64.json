@@ -1,0 +1,421 @@
+{
+  "schema": "blood_acp.bench_summary.v2",
+  "version": "0.2.2",
+  "captured_at": "2026-12-31T06:45:43.341Z",
+  "host": {
+    "os": "darwin/arm64",
+    "platform": "macOS arm64"
+  },
+  "compilers_and_runtimes": {
+    "blood": "blood 0.0.28",
+    "rustc": "rustc 1.101.0",
+    "clangxx": "Apple clang version 21.0.0",
+    "node": "Node.js v26 (darwin/arm64)",
+    "cargo": "cargo 1.101.0",
+    "serde_json": "serde_json 1.0.158 (serde 1.0.230)"
+  },
+  "convention": "> 1.00x = blood-acp faster, < 1.00x = peer faster (cold start: peer_p50 / blood_p50; throughput: blood_fps / peer_fps)",
+  "conformance": {
+    "blood": "57/57",
+    "rust": "57/57",
+    "rust-serde-json": "57/57",
+    "cpp20": "57/57"
+  },
+  "artifacts": {
+    "blood_wasm_brotli_bytes": 23457,
+    "blood_wasm_gzip_bytes": 28503,
+    "blood_wasm_raw_bytes": 83662,
+    "blood_wasm_host_imports": 0,
+    "blood_native_macho_bytes": 234589,
+    "rust_stdlib_macho_bytes": 319088,
+    "rust_serde_macho_bytes": 335776,
+    "cpp20_stdlib_macho_bytes": 55152
+  },
+  "binary_sizes_bytes": {
+    "blood-acp (Native 0.2.2, Blood 0.0.28)": 234589,
+    "Rust 1.101.0 stdlib (-O3 LTO)": 319088,
+    "Rust serde_json (-O3 LTO)": 335776,
+    "C++20 Apple clang 21.0.0 (-O3 LTO)": 55152
+  },
+  "blood_bench_in_process": {
+    "name": "blood_acp.bench_dispatch_prompt",
+    "flags": "-O3",
+    "median_ns_per_iter": 90.47,
+    "p95_ns_per_iter": 94.41,
+    "mb_per_sec": 1558.5,
+    "steady_state_heap_allocs_per_frame": 0
+  },
+  "cold_start_to_first_initialize_15_runs": [
+    {
+      "target": "blood-acp (WASM in-process)",
+      "runs": 15,
+      "p50_ms": 0.15,
+      "p95_ms": 0.2,
+      "mean_ms": 0.15,
+      "min_ms": 0.13,
+      "max_ms": 0.2,
+      "note": "compile + instantiate + first initialize dispatch in running Node v26 (no OS process spawn)"
+    },
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "runs": 15,
+      "p50_ms": 1.24,
+      "p95_ms": 2.81,
+      "mean_ms": 1.43,
+      "min_ms": 1.15,
+      "max_ms": 2.81,
+      "binary_bytes": 234589,
+      "blood_ratio": 1
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.48,
+      "p95_ms": 1.96,
+      "mean_ms": 1.55,
+      "min_ms": 1.32,
+      "max_ms": 1.96,
+      "binary_bytes": 319088,
+      "blood_ratio": 1.19
+    },
+    {
+      "target": "Rust serde_json (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.31,
+      "p95_ms": 1.74,
+      "mean_ms": 1.34,
+      "min_ms": 1.16,
+      "max_ms": 1.74,
+      "binary_bytes": 335776,
+      "blood_ratio": 1.06
+    },
+    {
+      "target": "C++20 Apple clang 21.0.0 (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.06,
+      "p95_ms": 1.49,
+      "mean_ms": 1.09,
+      "min_ms": 0.95,
+      "max_ms": 1.49,
+      "binary_bytes": 55152,
+      "blood_ratio": 0.85
+    }
+  ],
+  "cold_start": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "runs": 15,
+      "p50_ms": 1.24,
+      "p95_ms": 2.81,
+      "mean_ms": 1.43,
+      "min_ms": 1.15,
+      "max_ms": 2.81,
+      "binary_bytes": 234589,
+      "blood_ratio": 1
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.48,
+      "p95_ms": 1.96,
+      "mean_ms": 1.55,
+      "min_ms": 1.32,
+      "max_ms": 1.96,
+      "binary_bytes": 319088,
+      "blood_ratio": 1.19
+    },
+    {
+      "target": "Rust serde_json (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.31,
+      "p95_ms": 1.74,
+      "mean_ms": 1.34,
+      "min_ms": 1.16,
+      "max_ms": 1.74,
+      "binary_bytes": 335776,
+      "blood_ratio": 1.06
+    },
+    {
+      "target": "C++20 Apple clang 21.0.0 (-O3 LTO)",
+      "runs": 15,
+      "p50_ms": 1.06,
+      "p95_ms": 1.49,
+      "mean_ms": 1.09,
+      "min_ms": 0.95,
+      "max_ms": 1.49,
+      "binary_bytes": 55152,
+      "blood_ratio": 0.85
+    }
+  ],
+  "stdio_pipelined_10000_frames": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 17.66,
+        "frames_per_sec": 566189,
+        "us_per_frame": 1.77,
+        "p50_us": 106.1,
+        "p95_us": 155.6,
+        "blood_ratio": 1
+      }
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 17.39,
+        "frames_per_sec": 575164,
+        "us_per_frame": 1.74,
+        "p50_us": 101.1,
+        "p95_us": 133.2,
+        "blood_ratio": 0.98
+      }
+    },
+    {
+      "target": "Rust serde_json (-O3 LTO)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 14.34,
+        "frames_per_sec": 697423,
+        "us_per_frame": 1.43,
+        "p50_us": 87.6,
+        "p95_us": 105.7,
+        "blood_ratio": 0.81
+      }
+    },
+    {
+      "target": "C++20 Apple clang 21.0.0 (-O3 LTO)",
+      "iterations": 10000,
+      "window": 64,
+      "session_prompt": {
+        "total_ms": 14.92,
+        "frames_per_sec": 670236,
+        "us_per_frame": 1.49,
+        "p50_us": 89.7,
+        "p95_us": 108.7,
+        "blood_ratio": 0.84
+      }
+    }
+  ],
+  "stdio_rtt_1000_frames": [
+    {
+      "target": "blood-acp (Native 0.2.2, Blood 0.0.28)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 122961,
+        "us_per_frame": 8.1,
+        "p50_us": 6.4,
+        "p95_us": 13.3,
+        "blood_ratio": 1
+      },
+      "session_prompt": {
+        "frames_per_sec": 117778,
+        "us_per_frame": 8.5,
+        "p50_us": 6.6,
+        "p95_us": 12.4,
+        "blood_ratio": 1
+      }
+    },
+    {
+      "target": "Rust 1.101.0 stdlib (-O3 LTO)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 135298,
+        "us_per_frame": 7.4,
+        "p50_us": 5.9,
+        "p95_us": 11.3,
+        "blood_ratio": 0.91
+      },
+      "session_prompt": {
+        "frames_per_sec": 109465,
+        "us_per_frame": 9.1,
+        "p50_us": 9.9,
+        "p95_us": 12.8,
+        "blood_ratio": 1.08
+      }
+    },
+    {
+      "target": "Rust serde_json (-O3 LTO)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 107577,
+        "us_per_frame": 9.3,
+        "p50_us": 9.2,
+        "p95_us": 11.7,
+        "blood_ratio": 1.14
+      },
+      "session_prompt": {
+        "frames_per_sec": 102658,
+        "us_per_frame": 9.7,
+        "p50_us": 9.4,
+        "p95_us": 13.2,
+        "blood_ratio": 1.15
+      }
+    },
+    {
+      "target": "C++20 Apple clang 21.0.0 (-O3 LTO)",
+      "iterations": 1000,
+      "session_new": {
+        "frames_per_sec": 130095,
+        "us_per_frame": 7.7,
+        "p50_us": 6.2,
+        "p95_us": 11.6,
+        "blood_ratio": 0.95
+      },
+      "session_prompt": {
+        "frames_per_sec": 114304,
+        "us_per_frame": 8.7,
+        "p50_us": 9.3,
+        "p95_us": 11.7,
+        "blood_ratio": 1.03
+      }
+    }
+  ],
+  "wasm_in_process_10000_frames": {
+    "compile_ms": 0.1,
+    "instantiate_ms": 0.03,
+    "session/cancel": {
+      "iterations": 10000,
+      "input_bytes": 76,
+      "output_bytes": 0,
+      "total_ms": 4.9,
+      "frames_per_sec": 2042362,
+      "p50_us": 0.42,
+      "p95_us": 0.54
+    },
+    "malformed": {
+      "iterations": 10000,
+      "input_bytes": 19,
+      "output_bytes": 110,
+      "total_ms": 3.19,
+      "frames_per_sec": 3134796,
+      "p50_us": 0.25,
+      "p95_us": 0.29
+    },
+    "session/new": {
+      "iterations": 10000,
+      "input_bytes": 98,
+      "output_bytes": 64,
+      "total_ms": 4.2,
+      "frames_per_sec": 2383766,
+      "p50_us": 0.33,
+      "p95_us": 0.46
+    },
+    "session/prompt": {
+      "iterations": 10000,
+      "input_bytes": 139,
+      "output_bytes": 258,
+      "total_ms": 4.5,
+      "frames_per_sec": 2222716,
+      "p50_us": 0.38,
+      "p95_us": 0.5
+    },
+    "initialize": {
+      "iterations": 10000,
+      "input_bytes": 211,
+      "output_bytes": 215,
+      "total_ms": 5.26,
+      "frames_per_sec": 1901532,
+      "p50_us": 0.46,
+      "p95_us": 0.58
+    }
+  },
+  "tests": {
+    "blood_check": "ok: check",
+    "blood_test_dev": "16/16 passed",
+    "blood_test_release": "16/16 passed"
+  },
+  "skipped_peers": {
+    "typescript_sdk": "not installed in macOS benchmark environment",
+    "python_sdk": "not installed in macOS benchmark environment"
+  },
+  "wasm_bench_standalone_10000_frames": {
+    "cold_start_15_runs_p50_ms": 0.13,
+    "cold_start_15_runs_mean_ms": 0.15,
+    "cold_start_15_runs_min_ms": 0.11,
+    "cold_start_15_runs_max_ms": 0.37,
+    "compile_ms": 0.79,
+    "instantiate_ms": 0.34,
+    "initialize_fps": 1359196,
+    "session_new_fps": 2285213,
+    "session_prompt_fps": 2201653,
+    "session_cancel_fps": 3409139,
+    "malformed_fps": 3659876,
+    "raw_bytes": 83662,
+    "gzip_bytes": 28503,
+    "brotli_bytes": 23457
+  },
+  "unthrottled_pipe_50000_frames_5_trials": {
+    "blood": {
+      "frames": 50000,
+      "output_lines": 100000,
+      "output_bytes": 12900000,
+      "runs_ms": [
+        11.04,
+        11.62,
+        10.46,
+        10.82,
+        10.53
+      ],
+      "median_ms": 10.82,
+      "frames_per_sec": 4621873,
+      "blood_ratio": 1.0
+    },
+    "rust_stdlib": {
+      "frames": 50000,
+      "output_lines": 100000,
+      "output_bytes": 12650000,
+      "runs_ms": [
+        14.34,
+        13.87,
+        13.82,
+        14.04,
+        14.32
+      ],
+      "median_ms": 14.04,
+      "frames_per_sec": 3560260,
+      "blood_ratio": 1.3
+    },
+    "cpp20": {
+      "frames": 50000,
+      "output_lines": 100000,
+      "output_bytes": 12700000,
+      "runs_ms": [
+        13.56,
+        13.34,
+        12.99,
+        13.42,
+        13.24
+      ],
+      "median_ms": 13.34,
+      "frames_per_sec": 3747611,
+      "blood_ratio": 1.23
+    },
+    "rust_serde_json": {
+      "frames": 50000,
+      "output_lines": 100000,
+      "output_bytes": 12950000,
+      "runs_ms": [
+        36.64,
+        40.1,
+        38.64,
+        39.16,
+        38.66
+      ],
+      "median_ms": 38.66,
+      "frames_per_sec": 1293264,
+      "blood_ratio": 3.57
+    }
+  },
+  "pipelined_window64_note": "In Node.js window=64 pipelined IPC (10,000 frames, 14-18 ms total), slower peers coalesce more replies per macOS kernel pipe wake-up, inverting throughput ranking vs unthrottled streaming (50,000 frames -> 100,000 verified output lines, 5-trial median) where blood-acp processes 4.62M frames/s (1.23x C++20, 1.30x Rust stdlib, 3.57x Rust serde_json).",
+  "rust_serde_json_peer_profile": {
+    "edition": "2021",
+    "deps": "serde 1.0.230 (derive), serde_json 1.0.158",
+    "profile": "release: opt-level=3, lto=true, codegen-units=1, panic=abort, strip=true",
+    "strictness": "forbid(unsafe_code), DeserializeSeed/Visitor depth<=64, duplicate-key rejection (Vec<=16 then HashSet), strict u64 id (incl. -0 rejected), de.end(), 64 KiB batched stdio"
+  }
+}
