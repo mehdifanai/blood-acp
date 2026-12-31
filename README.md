@@ -94,7 +94,7 @@ Every compiled peer passes the identical `57/57` RFC 8259 + ACP v1 conformance g
 | TypeScript (`@agentclientprotocol/sdk`) | — | `29.1k /s` (`7.89×`) | — / `180.9 ms` (`31.5×`) | `11.3 MiB` + Node |
 | Python (`agent-client-protocol`) | — | `4.7k /s` (`48.7×`) | — / `960.6 ms` (`167×`) | `24.7 MiB` + Python |
 
-Full methodology, 1-by-1 RTT tables (where `blood-acp` leads macOS `session/prompt` at `114.6k /s`), `blood bench` (`91.5 ns/iter` macOS arm64 / `184.1 ns/iter` Windows x64), WASM micro-benchmarks, `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
+Full methodology, 1-by-1 RTT tables (macOS `session/prompt` `114.6k /s`, on par with C++20 at `1.01×` and `1.16×` vs `serde_json`), `blood bench` (`91.5 ns/iter` macOS arm64 / `184.1 ns/iter` Windows x64), WASM micro-benchmarks, `< 1.00×` notes, and reproduction commands → **[`bench/README.md`](bench/README.md)**.
 
 ---
 

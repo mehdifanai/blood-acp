@@ -9,7 +9,7 @@
   <rect x="32" y="90" width="896" height="166" rx="6" fill="#141312" stroke="#1f1e1d" stroke-width="1" />
 <text x="48" y="112" fill="#f4f2ee" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="600">macOS arm64</text>
 <text x="152" y="112" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">50k unthrottled pipe</text>
-<text x="848" y="112" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">1-by-1 RTT: 114.6k/s (#1 · 1.01× C++ · 1.16× serde)</text>
+<text x="848" y="112" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="9.8">1-by-1 prompt RTT: 114.6k/s (1.01× C++ · 1.16× serde)</text>
 <text x="912" y="112" text-anchor="end" fill="#a39f96" font-family="Consolas, Cascadia Mono, SF Mono, Liberation Mono, Menlo, monospace" font-size="10.2">0–5M/s</text>
 <line x1="48" y1="121" x2="912" y2="121" stroke="#1f1e1d" stroke-width="1" />
 <line x1="206.0" y1="126" x2="206.0" y2="228" stroke="#2c2a28" stroke-width="1" />
