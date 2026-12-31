@@ -1,7 +1,7 @@
 namespace blood_acp
 
 // ============================================================================
-// v0.9.0: Formal pkg/verify Property Proofs & Real MemFs/Session Tests
+// v0.9.0: Randomized pkg/verify Property Checks & Real MemFs/Session Tests
 // ============================================================================
 
 test "v0.9.0 pkg/verify: PathJail never escapes workspace root across randomized traversal attacks" {
@@ -82,7 +82,7 @@ test "v0.9.0 pkg/verify: capability sandbox fails closed for every ungranted bit
 test "v0.9.0 pkg/verify: truncate_terminal_output preserves UTF-8 boundaries and exact length cap" {
     verify.property(seed: 903, trials: 200) { mut t =>
         let n = t.uint_span(0, 40)
-        let lim = t.uint_span(1, 30)
+        let lim = t.uint_span(0, 30)
         let text = ""
         let i: u64 = 0
         while i < n {

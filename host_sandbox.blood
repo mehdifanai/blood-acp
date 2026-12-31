@@ -181,20 +181,24 @@ pub fn slice_text_lines(text: str, has_line: bool, line_1based: u64, has_limit: 
 }
 
 /// Real `std.sys.Fs`-backed jailed text reader (works with live OS disk AND `provide { std.sys.MemFs }`).
+/// Uses `std.sys.Fs.read_regular_bounded_nofollow` to bound memory allocation up front and refuse final-component
+/// symlink swaps. Note: Blood 0.0.28 `std.sys.Fs` does not expose `openat2(RESOLVE_BENEATH)` directory-fd traversal;
+/// multi-tenant hosts with concurrent untrusted writers should pair `PathJail` with OS container/mount namespaces.
 pub fn read_text_file_jailed(jail: PathJail, params: FsReadTextFileParams) -> str needs { std.sys.Fs } fails { AcpError } {
     let safe_path = resolve_jailed_path_os(jail.root, params.path)?
-    let content = try { std.sys.Fs.read_text(safe_path)? } catch {
-        _ => fail .InvalidFrame { detail: "unable to read file: ${safe_path}" }
+    let raw = try { std.sys.Fs.read_regular_bounded_nofollow(safe_path, jail.max_read_bytes)? } catch {
+        _ => fail .InvalidFrame { detail: "unable to read bounded regular file: ${safe_path}" }
     }
-    if content.len() > jail.max_read_bytes {
-        fail .InvalidFrame { detail: "file exceeds PathJail max_read_bytes (${jail.max_read_bytes})" }
+    let content = try { raw.to_str()? } catch {
+        _ => fail .InvalidFrame { detail: "file is not valid UTF-8: ${safe_path}" }
     }
     slice_text_lines(content, params.has_line, params.line, params.has_limit, params.limit)
 }
 
 /// Real `std.sys.Fs`-backed jailed text writer (works with live OS disk AND `provide { std.sys.MemFs }`).
 /// Requires `jail.root` to exist; resolves symlinks along all existing ancestor directories before creating
-/// any missing jailed subdirectories or writing bytes.
+/// any missing jailed subdirectories or writing bytes, and rejects overwriting the jail root directory itself.
+/// Note: pair with OS mount/container isolation when untrusted concurrent processes share the same workspace.
 pub fn write_text_file_jailed(jail: PathJail, params: FsWriteTextFileParams) -> () needs { std.sys.Fs } fails { AcpError } {
     if params.content.len() > jail.max_write_bytes {
         fail .InvalidFrame { detail: "content exceeds PathJail max_write_bytes (${jail.max_write_bytes})" }
@@ -204,6 +208,9 @@ pub fn write_text_file_jailed(jail: PathJail, params: FsWriteTextFileParams) -> 
     let norm_root = normalize_posix_abs(jail.root)?
     let real_root = try { std.path.resolve(norm_root)? } catch {
         _ => fail .CapabilityDenied { capability: "PathJail", method: "failed to resolve workspace root" }
+    }
+    if safe_path == real_root {
+        fail .CapabilityDenied { capability: "PathJail", method: "cannot write directly to workspace root directory" }
     }
     let parent_dir = try { std.path.parent_in(flavor, safe_path)? } catch { _ => "" }
     if !parent_dir.is_empty() && (parent_dir == real_root || std.path.is_under_in(flavor, parent_dir, real_root)) {
@@ -282,9 +289,13 @@ pub fn validate_terminal_policy(policy: TerminalPolicy, params: TerminalCreatePa
 }
 
 /// Truncate terminal output strictly to `limit` bytes on a valid UTF-8 boundary, returning `(text, truncated)`.
+/// A `limit` of `0` strictly caps output to `""` (`truncated = !raw.is_empty()`).
 pub fn truncate_terminal_output(raw: str, limit: u64) -> (str, bool) {
-    if limit == 0 || raw.len() <= limit {
+    if raw.len() <= limit {
         return (raw.clone(), false)
+    }
+    if limit == 0 {
+        return ("", true)
     }
     let cut = raw.floor_char_boundary(limit)
     (raw[0..cut].clone(), true)
