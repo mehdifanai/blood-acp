@@ -98,6 +98,19 @@ const PRESETS = {
     null,
     2
   ),
+  fs_jail_escape: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "fs-jail-1",
+      method: "fs/read_text_file",
+      params: {
+        sessionId: "sess_blood_01",
+        path: "/workspace/../../etc/passwd",
+      },
+    },
+    null,
+    2
+  ),
   fs_write: JSON.stringify(
     {
       jsonrpc: "2.0",
@@ -525,6 +538,55 @@ if (benchBtn) {
         benchBtn.textContent = "Run Live Browser Benchmark";
       }
     }, 20);
+  });
+}
+
+const jailInputEl = document.getElementById("jail-path-input");
+const jailBtn = document.getElementById("jail-check-btn");
+const jailResultEl = document.getElementById("jail-result");
+if (jailBtn && jailInputEl && jailResultEl) {
+  jailBtn.addEventListener("click", () => {
+    if (!wasmModule || !wasmInstance || typeof wasmInstance.exports.acp_check_jail !== "function") {
+      jailResultEl.textContent = "WASM not ready";
+      return;
+    }
+    const e = wasmInstance.exports;
+    const payload = enc.encode(JSON.stringify({ root: "/workspace", path: jailInputEl.value }));
+    let inPtr = 0;
+    let outPtr = 0;
+    let outCap = 2048;
+    try {
+      inPtr = e.blood_alloc(payload.length || 1, 16) >>> 0;
+      outPtr = e.blood_alloc(outCap, 16) >>> 0;
+      if (!inPtr || !outPtr) throw new Error("blood_alloc returned 0");
+      new Uint8Array(e.memory.buffer).set(payload, inPtr);
+      let n = e.acp_check_jail(inPtr, payload.length, outPtr, outCap);
+      if (n < 0) {
+        e.blood_free(outPtr, outCap);
+        outPtr = 0;
+        outCap = (-n) + 64;
+        outPtr = e.blood_alloc(outCap, 16) >>> 0;
+        if (!outPtr) throw new Error("blood_alloc retry returned 0");
+        n = e.acp_check_jail(inPtr, payload.length, outPtr, outCap);
+      }
+      const raw = n > 0 ? dec.decode(new Uint8Array(e.memory.buffer, outPtr, n)).trim() : "";
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed?.allowed) {
+        jailResultEl.textContent = `ALLOWED -> ${parsed.resolved}`;
+        jailResultEl.style.color = "var(--ok)";
+      } else {
+        jailResultEl.textContent = `BLOCKED (${parsed?.code ?? "err"}): ${parsed?.reason ?? "rejected"}`;
+        jailResultEl.style.color = "var(--accent)";
+      }
+    } catch (err) {
+      instantiateWasm();
+      jailResultEl.textContent = `Error: ${err.message}`;
+    } finally {
+      if (e === wasmInstance.exports) {
+        if (inPtr) e.blood_free(inPtr, payload.length || 1);
+        if (outPtr) e.blood_free(outPtr, outCap);
+      }
+    }
   });
 }
 

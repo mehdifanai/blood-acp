@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>blood-acp — Agent Client Protocol SDK &amp; Live Blood WASM Playground</title>
-  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK with fused single-pass RFC 8259 framing, compile-time algebraic-effect capability sandboxing (FsReadCap, FsWriteCap, TerminalCap), Zed and Neovim stdio configs, and a zero-import WebAssembly playground." />
-  <meta property="og:title" content="blood-acp v0.4.0 — Pure Blood ACP v1 SDK &amp; Effect-Sandboxed WASM Playground" />
-  <meta property="og:description" content="Pure-Blood ACP v1 SDK: compile-time FsReadCap/FsWriteCap/TerminalCap effect sandboxing, Zed &amp; Neovim configs, 0-import WASM, and 18/18 Blood + 69/69 conformance + 10/10 editor stdio tests." />
+  <meta name="description" content="Pure-Blood Agent Client Protocol (ACP v1) SDK v0.9.0 with fused single-pass RFC 8259 framing, PathJail workspace enforcement, compile-time algebraic-effect capability sandboxing, pkg/verify formal property proofs, and a 0-import WebAssembly playground." />
+  <meta property="og:title" content="blood-acp v0.9.0 — Pure Blood ACP v1 SDK, PathJail &amp; Effect-Sandboxed WASM Playground" />
+  <meta property="og:description" content="Pure-Blood ACP v1 SDK v0.9.0: 78.2 ns/iter native, PathJail + FsReadCap/FsWriteCap/TerminalCap sandboxing, SessionStore + PermissionCap, 800 pkg/verify trials, and 0-import WASM." />
   <meta property="og:image" content="https://blood-acp.pages.dev/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -20,7 +20,7 @@
           <path fill-rule="evenodd" d="M 29.86 5.23 A 2.49 2.49 0 0 1 34.14 5.23 L 48.93 30.42 A 19.64 19.64 0 1 1 15.07 30.42 Z M 19.57 38.25 L 24.05 33.77 L 34.98 33.77 L 34.98 28.8 L 44.43 38.25 Z M 44.43 41.97 L 39.95 46.45 L 29.02 46.45 L 29.02 51.42 L 19.57 41.97 Z" />
         </svg>
         <span class="brand-name">blood-acp</span>
-        <span class="badge">v0.4.0 · Blood 0.0.28</span>
+        <span class="badge">v0.9.0 · Blood 0.0.28</span>
       </div>
       <nav class="nav" aria-label="Primary">
         <a href="#playground">Playground</a>
@@ -37,13 +37,13 @@
     <section class="intro">
       <h1>Agent Client Protocol v1 in Blood</h1>
       <p class="lead">
-        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">v0.2.3 bench: 82.3 ns/iter</span>, <span class="stamp">41.4 KiB br WASM</span>, <span class="stamp">0 host imports</span>) with transport I/O and host permissions enforced by Blood algebraic effects (<code>Transport</code>, <code>FsReadCap</code>, <code>FsWriteCap</code>, <code>TerminalCap</code>).
+        Fused single-pass JSON-RPC 2.0 NDJSON engine (<span class="stamp">v0.9.0 bench: 78.2 ns/iter</span>, <span class="stamp">48.7 KiB br WASM</span>, <span class="stamp">0 host imports</span>) with transport I/O, PathJail workspace enforcement, and host capabilities verified by Blood algebraic effects and <code>pkg/verify</code>.
       </p>
       <div class="meta-row">
         <span class="meta-item">Runtime: <strong id="wasm-status">loading blood_acp.wasm…</strong></span>
-        <span class="meta-item">Binary: <strong>119.5 KiB raw · 48.8 KiB gzip · 41.4 KiB br</strong></span>
-        <span class="meta-item">Effects: <strong>Transport · FsReadCap · FsWriteCap · TerminalCap</strong></span>
-        <span class="meta-item">Tests: <strong>18/18 Blood + 69/69 conformance + 10/10 editor stdio</strong></span>
+        <span class="meta-item">Binary: <strong>140.2 KiB raw · 58.0 KiB gzip · 48.7 KiB br</strong></span>
+        <span class="meta-item">Effects: <strong>Transport · FsReadCap · FsWriteCap · TerminalCap · AuthCap · PermissionCap</strong></span>
+        <span class="meta-item">Tests: <strong>24/24 Blood (800 pkg/verify trials) + 69/69 conformance + 10/10 editor + 15/15 jail/WASM</strong></span>
       </div>
       <div class="quickstart-bar">
         <code id="cli-snippet" class="quickstart-code">blood build --release --opt 3 --lto full -o echo_agent examples/echo_agent.blood</code>
@@ -85,6 +85,7 @@
         <button type="button" class="preset" data-preset="session_prompt">session/prompt</button>
         <button type="button" class="preset" data-preset="resource_link">resource_link</button>
         <button type="button" class="preset" data-preset="fs_read">fs/read_text_file</button>
+        <button type="button" class="preset" data-preset="fs_jail_escape">fs/read (jail escape)</button>
         <button type="button" class="preset" data-preset="fs_write">fs/write_text_file</button>
         <button type="button" class="preset" data-preset="terminal_create">terminal/create</button>
         <button type="button" class="preset" data-preset="session_cancel">session/cancel</button>
@@ -118,6 +119,13 @@
         </div>
       </div>
 
+      <div class="sandbox-bar" role="group" aria-label="Live PathJail workspace check">
+        <label class="sandbox-label" for="jail-path-input">Live <code>acp_check_jail</code> (root <code>/workspace</code>):</label>
+        <input id="jail-path-input" class="jail-input" type="text" value="/workspace/../../etc/passwd" aria-label="Candidate path to test against /workspace jail" />
+        <button id="jail-check-btn" class="btn-ghost" type="button">Check PathJail</button>
+        <span id="jail-result" class="mono-dim">Click to test in WASM</span>
+      </div>
+
       <div class="ledger">
         <div class="ledger-head">
           <span>Session Frame Trace</span>
@@ -149,17 +157,17 @@
         <button id="bench-btn" class="btn-primary" type="button">Run Live Browser Benchmark</button>
       </div>
       <p class="section-note" id="bench-note">
-        <code>v0.2.3</code> cross-OS benchmark baseline (<code>57/57</code> conformant, <code>0</code> steady-state allocs) vs C++20, Rust, TypeScript &amp; Python; click the button to benchmark live <code>v0.4.0</code> WASM in this tab. <a href="https://github.com/mehdifanai/blood-acp/blob/main/bench/README.md" target="_blank" rel="noopener">Full cross-OS methodology &rarr;</a>
+        Fresh <code>v0.9.0</code> native <code>blood bench</code> (<code>78.20 ns/iter</code>, <code>1,803 MB/s</code>) &amp; Node v24 WASM throughput below; cross-OS stdio comparison chart reflects <code>v0.2.3</code> 5-language baseline (<code>57/57</code> conformant). Click to benchmark live <code>v0.9.0</code> WASM in this tab. <a href="https://github.com/mehdifanai/blood-acp/blob/main/bench/README.md" target="_blank" rel="noopener">Full methodology &rarr;</a>
       </p>
 
       <div class="bench-strip">
         <div class="bench-stat">
-          <span class="bench-val">82.3 <em>ns</em></span>
-          <span class="bench-lbl">Windows blood bench (1,714 MB/s · 88.1 ns macOS)</span>
+          <span class="bench-val">78.2 <em>ns</em></span>
+          <span class="bench-lbl">v0.9.0 blood bench (1,803 MB/s · 4.3 MiB RSS)</span>
         </div>
         <div class="bench-stat">
-          <span class="bench-val">41.4 <em>KiB</em></span>
-          <span class="bench-lbl">v0.4.0 Brotli WASM (0 imports · 2 exports · --opt z)</span>
+          <span class="bench-val">48.7 <em>KiB</em></span>
+          <span class="bench-lbl">v0.9.0 Brotli WASM (0 imports · 3 exports · --opt z)</span>
         </div>
         <div class="bench-stat">
           <span class="bench-val">3.53 <em>ms</em></span>
@@ -175,27 +183,27 @@
         <div class="bench-row" data-bench="session_cancel">
           <span class="bench-method">session/cancel</span>
           <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
-          <span class="bench-num"><strong>1,528,234</strong>/s · 0.5 µs p50</span>
+          <span class="bench-num"><strong>1,676,221</strong>/s · 0.5 µs p50</span>
         </div>
         <div class="bench-row" data-bench="malformed">
           <span class="bench-method">malformed (-32700)</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 82%"></div></div>
-          <span class="bench-num"><strong>1,252,662</strong>/s · 0.7 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 79%"></div></div>
+          <span class="bench-num"><strong>1,330,283</strong>/s · 0.7 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_new">
           <span class="bench-method">session/new</span>
           <div class="bench-track"><div class="bench-fill" style="width: 71%"></div></div>
-          <span class="bench-num"><strong>1,084,093</strong>/s · 0.7 µs p50</span>
+          <span class="bench-num"><strong>1,193,588</strong>/s · 0.7 µs p50</span>
         </div>
         <div class="bench-row" data-bench="session_prompt">
           <span class="bench-method">session/prompt</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 65%"></div></div>
-          <span class="bench-num"><strong>991,414</strong>/s · 0.8 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 63%"></div></div>
+          <span class="bench-num"><strong>1,050,818</strong>/s · 0.8 µs p50</span>
         </div>
         <div class="bench-row" data-bench="initialize">
           <span class="bench-method">initialize</span>
-          <div class="bench-track"><div class="bench-fill" style="width: 40%"></div></div>
-          <span class="bench-num"><strong>607,028</strong>/s · 1.2 µs p50</span>
+          <div class="bench-track"><div class="bench-fill" style="width: 38%"></div></div>
+          <span class="bench-num"><strong>639,431</strong>/s · 1.2 µs p50</span>
         </div>
       </div>
 
@@ -274,7 +282,7 @@ blood_free(inPtr, input.length); blood_free(outPtr, 4096);</code></pre>
             <tr>
               <th>Method</th>
               <th>Wire Direction</th>
-              <th>Status (v0.4.0)</th>
+              <th>Status (v0.9.0)</th>
               <th>Notes</th>
             </tr>
           </thead>
@@ -325,7 +333,13 @@ blood_free(inPtr, input.length); blood_free(outPtr, 4096);</code></pre>
               <td data-label="Method"><code>fs/*</code>, <code>terminal/*</code> callbacks</td>
               <td data-label="Direction">Agent &rarr; Client</td>
               <td data-label="Status"><span class="pill-ok">implemented</span></td>
-              <td data-label="Notes">Compile-time algebraic-effect sandboxing (<code>FsReadCap</code>, <code>FsWriteCap</code>, <code>TerminalCap</code>); <code>Denied*Cap</code> maps to <code>-32601</code>, <code>SandboxMock*Cap</code> + <code>acp_dispatch_sandbox</code></td>
+              <td data-label="Notes">Compile-time algebraic-effect sandboxing (<code>FsReadCap</code>, <code>FsWriteCap</code>, <code>TerminalCap</code>), <code>PathJail</code> (<code>std.sys.Fs</code> + <code>MemFs</code> + <code>acp_check_jail</code>), and <code>TerminalPolicy</code></td>
+            </tr>
+            <tr>
+              <td data-label="Method"><code>session/set_mode</code> &amp; <code>session/request_permission</code></td>
+              <td data-label="Direction">Bidirectional</td>
+              <td data-label="Status"><span class="pill-ok">implemented</span></td>
+              <td data-label="Notes"><code>SessionStore</code> history replay, <code>current_mode_update</code>, <code>AuthCap</code>, and <code>PermissionCap</code> (<code>AllowOncePermissionCap</code> / <code>AutoDenyPermissionCap</code>)</td>
             </tr>
           </tbody>
         </table>

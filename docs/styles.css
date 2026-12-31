@@ -264,6 +264,19 @@ code { font-family: var(--mono); font-size: 0.88em; }
 
 .sandbox-hint { font-size: 0.78rem; }
 
+.jail-input {
+  flex: 1 1 240px;
+  min-width: 180px;
+  padding: 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+.jail-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 .presets {
   display: flex;
   flex-wrap: wrap;

@@ -131,9 +131,10 @@ jobs:
           }
           console.log(`stdio smoke test passed (${frames.length} frames)`);
           EOF
-      - name: Benchmark and verify WASM module (acp_dispatch + acp_dispatch_sandbox)
+      - name: Benchmark and verify WASM module (acp_dispatch + acp_dispatch_sandbox + acp_check_jail)
         shell: bash
         run: |
           set -euo pipefail
           node bench/verify_wasm_sandbox.mjs docs/blood_acp.wasm
+          node bench/conformance_v090.mjs docs/blood_acp.wasm
           node bench/bench_wasm.mjs docs/blood_acp.wasm 2000

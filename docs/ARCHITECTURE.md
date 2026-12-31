@@ -52,7 +52,9 @@ Exported symbols (`0` host imports):
   - Returns `>= 0`: number of UTF-8 NDJSON reply bytes written into `out_ptr` (`0` for notifications or ignored response frames).
   - Returns `< 0`: negative required buffer length (`-needed`); caller frees `out_ptr`, allocates `(-ret) + 64`, checks non-zero pointer, and retries.
 - `acp_dispatch_sandbox(in_ptr: i32, in_len: i32, caps_mask: i32, out_ptr: i32, out_cap: i32) -> i32`:
-  - Effect-sandboxed ACP v1 dispatcher supporting both standard frames and reverse Agent→Client `fs/*` & `terminal/*` callbacks (inspects the envelope first to route reverse callbacks, forwarding standard frames to `write_agent_reply_bytes`).
+  - Effect-sandboxed ACP v1 dispatcher supporting both standard frames and reverse Agent→Client `fs/*` & `terminal/*` callbacks (inspects the envelope first to route reverse callbacks through `/workspace` PathJail + capability layers, forwarding standard frames to `write_agent_reply_bytes`).
   - `caps_mask` bitmask: `1` (`CAP_FS_READ`), `2` (`CAP_FS_WRITE`), `4` (`CAP_TERMINAL`), `7` (`CAP_ALL`). Unset or negative bits bind `Denied*Cap` (returning `-32601`).
   - Same return-value and retry contract as `acp_dispatch`.
+- `acp_check_jail(in_ptr: i32, in_len: i32, out_ptr: i32, out_cap: i32) -> i32`:
+  - Pure zero-IO `PathJail` inspector accepting `{"root":"/workspace","path":"..."}` and returning `{"allowed":true,"resolved":"..."}` or `{"allowed":false,"code":-32601|-32602|-32700,"reason":"..."}`.
 - Per Blood `v0.0.28` FFI rules, if any trap ever escapes a framed export, the JS host discards the instance and re-instantiates cleanly from the compiled `WebAssembly.Module`.
