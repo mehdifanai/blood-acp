@@ -18,15 +18,15 @@ blood test --release
 blood bench
 blood build --release --opt 3 --lto full -o bench/echo_agent_blood examples/echo_agent.blood
 node bench/conformance.mjs --peer blood=./bench/echo_agent_blood
+node bench/conformance_v030.mjs --bin ./bench/echo_agent_blood
 blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 node bench/bench_wasm.mjs docs/blood_acp.wasm 2000
 ```
 
-## Roadmap Priorities (`v0.3.0`)
-- String JSON-RPC request IDs (`u64 | str`) for agent-side requests alongside numeric IDs.
-- Structured `tool_call`, `plan`, and `resource_link` ACP v1 schemas.
-- `session/load`, `authenticate`, and typed reverse Agent→Client effect handlers (`fs/*`, `terminal/*`).
-- Linux CI benchmarks adding Go and the official `agent-client-protocol` Rust crate (`tokio` + `serde_json`).
+## Roadmap Priorities (`v0.4.0`)
+- Typed reverse Agent→Client effect handlers with compile-time capability sandboxing (`fs/*`, `terminal/*`).
+- Signed `i64` JSON-RPC request IDs alongside `u64` and `str` IDs.
+- Linux CI peer benchmarks adding Go and the official `agent-client-protocol` Rust crate (`tokio` + `serde_json`).
 
 ## Pull Request Guidelines
 - Target `main` via a focused feature branch (`feat/...`, `fix/...`, `perf/...`, `docs/...`); do not push directly to `main`.

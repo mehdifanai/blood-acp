@@ -29,26 +29,17 @@ const PRESETS = {
     null,
     2
   ),
-  session_load: JSON.stringify(
-    {
-      jsonrpc: "2.0",
-      id: "load-req-1",
-      method: "session/load",
-      params: {
-        sessionId: "sess_blood_01",
-        cwd: "/workspace/demo",
-        mcpServers: [],
-      },
-    },
-    null,
-    2
-  ),
+  session_load: [
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/new", params: { cwd: "/workspace/demo", mcpServers: [] } }),
+    JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/prompt", params: { sessionId: "sess_blood_01", prompt: [{ type: "text", text: "saved turn" }] } }),
+    JSON.stringify({ jsonrpc: "2.0", id: "load-req-1", method: "session/load", params: { sessionId: "sess_blood_01", cwd: "/workspace/demo", mcpServers: [] } }),
+  ].join("\n"),
   authenticate: JSON.stringify(
     {
       jsonrpc: "2.0",
       id: "auth-req-1",
       method: "authenticate",
-      params: { methodId: "oauth-token" },
+      params: { methodId: "token" },
     },
     null,
     2
@@ -208,7 +199,39 @@ function formatNdjson(raw) {
     .join("\n\n");
 }
 
+function normalizeNdjsonInput(raw) {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length >= 2) {
+    let allJsonObjects = true;
+    for (const line of lines) {
+      if (!line.startsWith("{") || !line.endsWith("}")) {
+        allJsonObjects = false;
+        break;
+      }
+      try {
+        JSON.parse(line);
+      } catch {
+        allJsonObjects = false;
+        break;
+      }
+    }
+    if (allJsonObjects) {
+      return lines.join("\n");
+    }
+  }
+  return raw.replace(/\r?\n/g, " ").trim();
+}
+
 function detectMethod(raw) {
+  const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length >= 2) {
+    try {
+      const last = JSON.parse(lines[lines.length - 1]);
+      if (typeof last.method === "string") {
+        return `${last.method} (${lines.length}-line batch)`;
+      }
+    } catch {}
+  }
   try {
     const obj = JSON.parse(raw);
     return typeof obj.method === "string" ? obj.method : "(no method)";
@@ -246,6 +269,7 @@ function summarizeReply(raw) {
   const lines = raw.trim() ? raw.trim().split("\n") : [];
   if (lines.length === 0) return "notification: no response frame";
   if (lines.length === 2) return "streamed session/update + end_turn";
+  if (lines.length > 2) return `${lines.length} NDJSON frames (with session/load replay)`;
   try {
     const obj = JSON.parse(lines[0]);
     if (obj && obj.error && typeof obj.error.code === "number") {
@@ -258,7 +282,7 @@ function summarizeReply(raw) {
 }
 
 function runDispatch() {
-  const compact = inputEl.value.replace(/\r?\n/g, " ").trim();
+  const compact = normalizeNdjsonInput(inputEl.value);
   const method = detectMethod(compact);
   if (!wasmModule || !wasmInstance) {
     outputEl.textContent = "WASM module is not loaded yet. Wait for status 'ready'.";

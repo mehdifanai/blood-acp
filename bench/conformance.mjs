@@ -553,11 +553,19 @@ if (CONFORMANCE_FRAMES.length !== 57) {
 
 function parseCliPeers(argv) {
   const peers = [];
-  let allowStringIds = false;
+  let allowStringIdsAll = false;
+  let strictU64All = false;
+  const allowStringIdPeers = new Set();
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--allow-string-ids") {
-      allowStringIds = true;
+      allowStringIdsAll = true;
+    } else if (a.startsWith("--allow-string-ids=")) {
+      for (const name of a.slice("--allow-string-ids=".length).split(",")) {
+        if (name.trim()) allowStringIdPeers.add(name.trim());
+      }
+    } else if (a === "--strict-u64-ids") {
+      strictU64All = true;
     } else if (a === "--peer" && argv[i + 1]) {
       const spec = argv[++i];
       const eq = spec.indexOf("=");
@@ -585,7 +593,12 @@ function parseCliPeers(argv) {
       process.exit(0);
     }
   }
-  if (peers.length > 0) return { peers, allowStringIds };
+  const attachPolicy = (list) =>
+    list.map((p) => ({
+      ...p,
+      allowStringIds: !strictU64All && (allowStringIdsAll || allowStringIdPeers.has(p.name) || p.name === "blood"),
+    }));
+  if (peers.length > 0) return { peers: attachPolicy(peers) };
 
   const defaults = [
     { name: "blood", binPath: path.join(defaultBinDir, `echo_agent_blood${ext}`) },
@@ -602,7 +615,7 @@ function parseCliPeers(argv) {
       `No compiled peers found in ${defaultBinDir}. Build binaries first or pass --peer name=path.`
     );
   }
-  return { peers: found, allowStringIds };
+  return { peers: attachPolicy(found) };
 }
 
 export async function runConformanceForPeer(name, binPath, opts = {}) {
@@ -811,11 +824,11 @@ export async function runConformanceForPeer(name, binPath, opts = {}) {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
 if (isMain) {
-  const { peers, allowStringIds } = parseCliPeers(process.argv.slice(2));
+  const { peers } = parseCliPeers(process.argv.slice(2));
   const summary = [];
   let allOk = true;
   for (const p of peers) {
-    const res = await runConformanceForPeer(p.name, p.binPath, { allowStringIds });
+    const res = await runConformanceForPeer(p.name, p.binPath, { allowStringIds: p.allowStringIds });
     summary.push(res);
     if (res.passed === res.total) {
       console.log(`[PASS] ${res.peer}: ${res.passed}/${res.total} conformance frames (${res.binary})`);

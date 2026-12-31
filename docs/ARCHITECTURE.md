@@ -15,18 +15,18 @@
 
 | Method | Kind | Wire Payload Summary |
 |---|---|---|
-| `initialize` | Request (`id: u64 \| str`) | `params: { protocolVersion, clientCapabilities: { fs: { readTextFile, writeTextFile }, terminal }, clientInfo: { name, version } }` -> `result: { protocolVersion: 1, agentCapabilities: { loadSession: true, ... }, agentInfo }` |
+| `initialize` | Request (`id: u64 \| str`) | `params: { protocolVersion, clientCapabilities: { fs: { readTextFile, writeTextFile }, terminal }, clientInfo: { name, version } }` -> `result: { protocolVersion: 1, agentCapabilities: { loadSession: true, ... }, authMethods: [{ id: "token", name: "API Token" }], agentInfo }` |
 | `session/new` | Request (`id: u64 \| str`) | `params: { cwd, mcpServers: [...] }` -> `result: { sessionId }` |
-| `session/load` | Request (`id: u64 \| str`) | `params: { sessionId, cwd, mcpServers?: [...] }` -> `result: {}` |
-| `authenticate` | Request (`id: u64 \| str`) | `params: { methodId }` (non-empty string) -> `result: {}` |
-| `session/prompt` | Request (`id: u64 \| str`) | `params: { sessionId, prompt: [{ type: "text", text } \| { type: "resource_link", uri, name? }] }` -> streams `session/update` notification(s), then returns `result: { stopReason: "end_turn" }` |
+| `session/load` | Request (`id: u64 \| str`) | `params: { sessionId, cwd, mcpServers: [...] }` -> replays recorded `session/update` notifications, then returns `result: {}` (or `-32002` if unknown) |
+| `authenticate` | Request (`id: u64 \| str`) | `params: { methodId }` (must match advertised `authMethods`, e.g. `"token"`) -> `result: {}` |
+| `session/prompt` | Request (`id: u64 \| str`) | `params: { sessionId, prompt: [{ type: "text", text } \| { type: "resource_link", uri, name }] }` -> streams `session/update` notification(s), then returns `result: { stopReason: "end_turn" }` |
 | `session/update` | Notification (no `id`) | `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan` |
 | `session/cancel` | Notification (no `id`) | `params: { sessionId }` (omitted `id` emits no reply; carrying an `id` returns `-32600 InvalidRequest`) |
 
 ### Error & Edge-Case Handling
 - Strict RFC 8259 whitespace (`0x20`, `0x09`, `0x0A`, `0x0D`) and leading UTF-8 BOM (`\u{FEFF}`) trimming across envelope, request, and response decoders (`strip_bom_trim`).
 - Malformed JSON syntax, invalid UTF-8, lone UTF-16 surrogates, duplicate object keys (including `\uXXXX`-escaped equivalents), trailing bytes, `> 256` unknown keys per object (`> 1,024` active overflow keys across nested scopes), or `> 64` nested containers return `-32700 ParseError` (`"id": null`).
-- Valid JSON non-objects, missing/wrong `jsonrpc`, missing/non-string `method`, non-`u64` IDs, and explicit `"id": null` requests (including `\uXXXX`-escaped keys) return `-32600 InvalidRequest`, preserving valid numeric request IDs when present.
+- Valid JSON non-objects, missing/wrong `jsonrpc`, missing/non-string `method`, non-`u64`/non-string IDs (including negative integers under `blood-acp`'s strict `u64 | str` ID profile), and explicit `"id": null` requests (including `\uXXXX`-escaped keys) return `-32600 InvalidRequest`, preserving valid numeric or string request IDs when present.
 - Incoming JSON-RPC 2.0 response frames (`result` or `error` without `method`, regardless of numeric, null, or string `id`) are ignored so two peers never enter an error ping-pong loop.
 - Any single NDJSON frame exceeding 1 MiB terminates the stream loop with `AcpError.InvalidFrame` rather than buffering unbounded memory.
 - Stateful `AcpClient` (`recv_matching_response_line_buffered`) saves remaining unread buffer bytes on return or recoverable JSON-RPC error (clearing partial carry on invalid UTF-8 transport errors), replies `-32601` echoing numeric or string peer IDs on unsupported reverse Agent→Client requests without aborting the in-flight call, tracks up to 64 abandoned request IDs so late responses are skipped without desynchronizing subsequent calls, and surfaces `"id": null` remote JSON-RPC errors as `AcpError.Remote`.

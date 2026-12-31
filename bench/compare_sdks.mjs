@@ -913,7 +913,7 @@ if (opts.withConformance) {
   conformanceSummary = {};
   for (const t of targets) {
     if (t.binaryBytes !== null) {
-      const res = await runConformanceForPeer(t.key, t.cmd);
+      const res = await runConformanceForPeer(t.key, t.cmd, { allowStringIds: t.key === "blood" });
       if (res.passed !== res.total) {
         throw new Error(
           `Conformance gate failed for ${t.label} (${res.passed}/${res.total}): ${JSON.stringify(res.failures)}`
