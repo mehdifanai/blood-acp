@@ -1,0 +1,9 @@
+{
+  "agent_servers": {
+    "blood-acp": {
+      "type": "custom",
+      "command": "/absolute/path/to/blood-acp/echo_agent",
+      "args": []
+    }
+  }
+}

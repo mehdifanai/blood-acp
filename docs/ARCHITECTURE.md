@@ -5,10 +5,11 @@
 `blood-acp` implements the **Agent Client Protocol (ACP v1)** over JSON-RPC 2.0 newline-delimited JSON (NDJSON) using two core Blood capabilities:
 
 1. **Fused single-pass RFC 8259 byte validation + zero-allocation `Bytes` writer** via `validate_and_index_rpc_object` (64-container nesting limit, zero-alloc duplicate-key and bitwise lone UTF-16 surrogate checks, checked trap-free `u64` span parsing, division-free `push_u64_fast`, `0` steady-state heap allocations/frame), emitting official ACP v1 `camelCase` wire keys (`protocolVersion`, `clientCapabilities`, `sessionId`, `stopReason`) and `ContentBlock[]` arrays.
-2. **Explicit algebraic effects (`service Transport`)** so client and agent protocol logic (`needs { Transport } fails { AcpError }`) is decoupled from I/O:
-   - Production CLI servers use `run_stdio_echo_agent` over `std.sys.Stdio` on Windows and `run_posix_stdio_echo_agent` over raw POSIX fd 0/1 (`std.os.Libc.read`/`write` with `EINTR` retry, bypassing `Stdio` effect overhead) on Linux and macOS. Both use a `64 KiB` read buffer, `128 KiB` write buffer (`120 KiB` flush watermark), reusable `KeyStack` state, a zero-copy `chunk.view_of()` fast path when `pending` is empty, SIMD `std.bytes.find_byte` newline scanning, a 1 MiB frame cap, and per-line invalid-UTF-8 `-32700` recovery without dropping earlier valid lines in the same read batch. Custom `str`-based `Transport` servers use `serve_frames_until_eof`.
+2. **Explicit algebraic effects (`service Transport`, `FsReadCap`, `FsWriteCap`, `TerminalCap`)** so client, agent, and host-permission boundaries are checked by the Blood type system:
+   - **Transport boundary (`needs { Transport } fails { AcpError }`):** Production CLI servers use `run_stdio_echo_agent` over `std.sys.Stdio` on Windows and `run_posix_stdio_echo_agent` over raw POSIX fd 0/1 (`std.os.Libc.read`/`write` with `EINTR` retry, bypassing `Stdio` effect overhead) on Linux and macOS. Both use a `64 KiB` read buffer, `128 KiB` write buffer (`120 KiB` flush watermark), reusable `KeyStack` state, a zero-copy `chunk.view_of()` fast path when `pending` is empty, SIMD `std.bytes.find_byte` newline scanning, a 1 MiB frame cap, and per-line invalid-UTF-8 `-32700` recovery without dropping earlier valid lines in the same read batch. Custom `str`-based `Transport` servers use `serve_frames_until_eof`.
+   - **Host capability sandbox (`needs { FsReadCap, FsWriteCap, TerminalCap }`):** Reverse Agent→Client callbacks (`fs/read_text_file`, `fs/write_text_file`, `terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill`, `terminal/release`) require the exact corresponding Blood effect service. Functions declaring only `needs { FsReadCap }` cannot compile calls to `FsWriteCap` or `TerminalCap`. At the host boundary, `Denied*Cap` layers fail closed (`AcpError.CapabilityDenied` → ACP v1 `-32601`), while `SandboxMock*Cap` or custom host layers handle permitted calls.
    - Multi-turn clients use `AcpClient` (`new_client`, `client_initialize`, `client_new_session`, `client_send_prompt`) so unread trailing lines and split mid-frame bytes are preserved across calls.
-   - Native unit tests inject pure in-memory layers (`MockInitTransport`, `MockSessionTransport`, `MockPromptTransport`, or `std.sys.Stdio.Capture`) with `provide { ... }`.
+   - Native unit tests inject pure in-memory layers (`MockInitTransport`, `MockSessionTransport`, `MockPromptTransport`, `Denied*Cap`, `SandboxMock*Cap`, or `std.sys.Stdio.Capture`) with `provide { ... }`.
    - Browser playgrounds compile `wasm_bridge.blood` directly to a standalone `wasm32-unknown-unknown` `cdylib` (`0` host imports).
 
 ## 2. Wire Format (ACP v1 / JSON-RPC 2.0)
@@ -22,6 +23,8 @@
 | `session/prompt` | Request (`id: u64 \| str`) | `params: { sessionId, prompt: [{ type: "text", text } \| { type: "resource_link", uri, name }] }` -> streams `session/update` notification(s), then returns `result: { stopReason: "end_turn" }` |
 | `session/update` | Notification (no `id`) | `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan` |
 | `session/cancel` | Notification (no `id`) | `params: { sessionId }` (omitted `id` emits no reply; carrying an `id` returns `-32600 InvalidRequest`) |
+| `fs/read_text_file`, `fs/write_text_file` | Reverse Request (`id: u64 \| str`) | Gated by `FsReadCap` / `FsWriteCap`; denied capabilities return `-32601`, permitted `SandboxMock*Cap` returns `{ content }` or `{}` |
+| `terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill`, `terminal/release` | Reverse Request (`id: u64 \| str`) | Gated by `TerminalCap`; denied capability returns `-32601`, permitted `SandboxMockTerminalCap` returns typed terminal payloads |
 
 ### Error & Edge-Case Handling
 - Strict RFC 8259 whitespace (`0x20`, `0x09`, `0x0A`, `0x0D`) and leading UTF-8 BOM (`\u{FEFF}`) trimming across envelope, request, and response decoders (`strip_bom_trim`).
@@ -36,7 +39,7 @@
 Release build command:
 
 ```sh
-blood build --release --opt 3 --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
+blood build --release --opt z --lto full --target wasm32-unknown-unknown --emit cdylib -o docs/blood_acp.wasm blood_acp_wasm.acp_dispatch
 ```
 
 Exported symbols (`0` host imports):
@@ -45,6 +48,11 @@ Exported symbols (`0` host imports):
 - `blood_alloc(bytes: i32, align: i32) -> i32`: scratch allocator (`0` indicates allocation failure)
 - `blood_free(ptr: i32, bytes: i32)`: frees allocated buffers
 - `acp_dispatch(in_ptr: i32, in_len: i32, out_ptr: i32, out_cap: i32) -> i32`:
+  - Standard zero-alloc ACP v1 NDJSON dispatch (`initialize`, `session/new`, `session/load`, `authenticate`, `session/prompt`, `session/cancel`).
   - Returns `>= 0`: number of UTF-8 NDJSON reply bytes written into `out_ptr` (`0` for notifications or ignored response frames).
   - Returns `< 0`: negative required buffer length (`-needed`); caller frees `out_ptr`, allocates `(-ret) + 64`, checks non-zero pointer, and retries.
-  - Per Blood `v0.0.28` FFI rules, if any trap ever escapes a framed export, the JS host discards the instance and re-instantiates cleanly from the compiled `WebAssembly.Module`.
+- `acp_dispatch_sandbox(in_ptr: i32, in_len: i32, caps_mask: i32, out_ptr: i32, out_cap: i32) -> i32`:
+  - Effect-sandboxed ACP v1 dispatcher supporting both standard frames and reverse Agent→Client `fs/*` & `terminal/*` callbacks (inspects the envelope first to route reverse callbacks, forwarding standard frames to `write_agent_reply_bytes`).
+  - `caps_mask` bitmask: `1` (`CAP_FS_READ`), `2` (`CAP_FS_WRITE`), `4` (`CAP_TERMINAL`), `7` (`CAP_ALL`). Unset or negative bits bind `Denied*Cap` (returning `-32601`).
+  - Same return-value and retry contract as `acp_dispatch`.
+- Per Blood `v0.0.28` FFI rules, if any trap ever escapes a framed export, the JS host discards the instance and re-instantiates cleanly from the compiled `WebAssembly.Module`.

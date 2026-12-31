@@ -17,3 +17,23 @@ pub fn acp_dispatch(input: [u8], mut out: [u8]) -> i32 {
     }
     n.to_i32()
 }
+
+/// Capability-sandboxed WASM C-ABI dispatch entrypoint.
+/// `caps_mask` bitmask: bit 0 = FsReadCap (1), bit 1 = FsWriteCap (2), bit 2 = TerminalCap (4).
+/// Inspects the envelope first to route reverse `fs/*` and `terminal/*` callbacks through Blood
+/// `provide { ... }` effect layers, forwarding standard frames to `write_agent_reply_bytes`
+/// (use `acp_dispatch` for the zero-alloc fused hot path).
+@export("acp_dispatch_sandbox")
+pub fn acp_dispatch_sandbox(input: [u8], caps_mask: i32, mut out: [u8]) -> i32 {
+    let mask: u32 = if caps_mask < 0 { 0u32 } else { caps_mask.to_u32() }
+    let out_buf = std.bytes.Bytes.with_capacity(512)
+    blood_acp.dispatch_sandboxed_ndjson_bytes(input, mask, mut out_buf)
+    let n = out_buf.len()
+    if n > out.len() {
+        return -(n.to_i32())
+    }
+    if n > 0 {
+        let _ = std.slice.copy_bytes(mut out, out_buf.view_of())
+    }
+    n.to_i32()
+}

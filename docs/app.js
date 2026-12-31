@@ -85,6 +85,48 @@ const PRESETS = {
     null,
     2
   ),
+  fs_read: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "fs-read-1",
+      method: "fs/read_text_file",
+      params: {
+        sessionId: "sess_blood_01",
+        path: "/workspace/lib.blood",
+      },
+    },
+    null,
+    2
+  ),
+  fs_write: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "fs-write-1",
+      method: "fs/write_text_file",
+      params: {
+        sessionId: "sess_blood_01",
+        path: "/workspace/out.txt",
+        content: "hello from blood-acp v0.4.0",
+      },
+    },
+    null,
+    2
+  ),
+  terminal_create: JSON.stringify(
+    {
+      jsonrpc: "2.0",
+      id: "term-1",
+      method: "terminal/create",
+      params: {
+        sessionId: "sess_blood_01",
+        command: "blood",
+        args: ["test"],
+        cwd: "/workspace",
+      },
+    },
+    null,
+    2
+  ),
   session_cancel: JSON.stringify(
     {
       jsonrpc: "2.0",
@@ -113,7 +155,10 @@ const dec = new TextDecoder();
 let wasmModule = null;
 let wasmInstance = null;
 let activeLayer = "wasm";
+let capsMask = 1; // Default least-privilege: FsReadCap ON (1), FsWriteCap OFF (0), TerminalCap OFF (0)
 let traceSeq = 0;
+
+const CAP_LABELS = { 1: "FsReadCap", 2: "FsWriteCap", 4: "TerminalCap" };
 
 const statusEl = document.getElementById("wasm-status");
 const inputEl = document.getElementById("frame-input");
@@ -125,6 +170,7 @@ const latencyEl = document.getElementById("latency-label");
 const traceBody = document.getElementById("trace-body");
 const traceCountEl = document.getElementById("trace-count");
 const layerNoteEl = document.getElementById("layer-note");
+const capsMaskEl = document.getElementById("caps-mask-label");
 const themeBtn = document.getElementById("theme-toggle");
 
 function instantiateWasm() {
@@ -149,11 +195,16 @@ async function loadWasm() {
   }
 }
 
-function dispatchViaWasm(lineText) {
+function dispatchViaWasm(lineText, sandboxMask = null) {
   if (!wasmModule || !wasmInstance) {
     throw new Error("WASM module not loaded yet");
   }
   const e = wasmInstance.exports;
+  const useSandbox = sandboxMask !== null && typeof e.acp_dispatch_sandbox === "function";
+  const invoke = (inPtr, inLen, outPtr, outCap) =>
+    useSandbox
+      ? e.acp_dispatch_sandbox(inPtr, inLen, sandboxMask, outPtr, outCap)
+      : e.acp_dispatch(inPtr, inLen, outPtr, outCap);
   const inBytes = enc.encode(lineText);
   let outCap = 4096;
   let inPtr = 0;
@@ -164,14 +215,14 @@ function dispatchViaWasm(lineText) {
     outPtr = e.blood_alloc(outCap, 16) >>> 0;
     if (!inPtr || !outPtr) throw new Error("blood_alloc returned 0");
     new Uint8Array(e.memory.buffer).set(inBytes, inPtr);
-    let ret = e.acp_dispatch(inPtr, inBytes.length, outPtr, outCap);
+    let ret = invoke(inPtr, inBytes.length, outPtr, outCap);
     if (ret < 0) {
       e.blood_free(outPtr, outCap);
       outPtr = 0;
       outCap = (-ret) + 64;
       outPtr = e.blood_alloc(outCap, 16) >>> 0;
       if (!outPtr) throw new Error("blood_alloc retry returned 0");
-      ret = e.acp_dispatch(inPtr, inBytes.length, outPtr, outCap);
+      ret = invoke(inPtr, inBytes.length, outPtr, outCap);
     }
     if (ret === 0) {
       return { ret: 0, text: "" };
@@ -285,12 +336,23 @@ function summarizeReply(raw) {
   try {
     const obj = JSON.parse(lines[0]);
     if (obj && obj.error && typeof obj.error.code === "number") {
+      if (typeof obj.error.message === "string" && obj.error.message.includes("capability denied")) {
+        return `sandbox denied (${obj.error.code})`;
+      }
       return `JSON-RPC error (${obj.error.code})`;
     }
     return "valid ACP v1 JSON-RPC response";
   } catch {
     return "non-JSON output";
   }
+}
+
+function describeCapsMask(mask) {
+  const active = [];
+  if (mask & 1) active.push("FsRead");
+  if (mask & 2) active.push("FsWrite");
+  if (mask & 4) active.push("Terminal");
+  return active.length ? active.join("+") : "none";
 }
 
 function runDispatch() {
@@ -305,7 +367,7 @@ function runDispatch() {
   }
   const t0 = performance.now();
   try {
-    const { ret, text } = dispatchViaWasm(compact);
+    const { ret, text } = dispatchViaWasm(compact, capsMask);
     const ms = performance.now() - t0;
     const formatted = formatNdjson(text);
     outputEl.textContent = formatted;
@@ -313,7 +375,11 @@ function runDispatch() {
     latencyEl.textContent = `${ms.toFixed(2)} ms`;
     const summary = summarizeReply(text);
     replySummaryEl.textContent = summary;
-    appendTraceRow(method, activeLayer === "wasm" ? "acp_dispatch (WASM)" : "StdioTransport (WASM sim)", ret, ms, summary);
+    const layerLabel =
+      activeLayer === "wasm"
+        ? `sandbox (${describeCapsMask(capsMask)})`
+        : `StdioTransport (${describeCapsMask(capsMask)})`;
+    appendTraceRow(method, layerLabel, ret, ms, summary);
   } catch (err) {
     const ms = performance.now() - t0;
     outputEl.textContent = `WASM trap/error (instance cleanly reset): ${err.message}`;
@@ -333,6 +399,22 @@ document.querySelectorAll(".preset").forEach((btn) => {
   });
 });
 
+document.querySelectorAll(".cap-toggle").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const bit = Number(btn.dataset.cap) || 0;
+    capsMask ^= bit;
+    const enabled = (capsMask & bit) !== 0;
+    btn.classList.toggle("active", enabled);
+    btn.setAttribute("aria-pressed", enabled ? "true" : "false");
+    btn.textContent = `${CAP_LABELS[bit]}: ${enabled ? "ON" : "OFF"}`;
+    if (capsMaskEl) capsMaskEl.textContent = String(capsMask);
+    const method = detectMethod(normalizeNdjsonInput(inputEl.value));
+    if (wasmModule && wasmInstance && (method.startsWith("fs/") || method.startsWith("terminal/"))) {
+      runDispatch();
+    }
+  });
+});
+
 document.querySelectorAll(".seg-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
@@ -340,8 +422,8 @@ document.querySelectorAll(".seg-btn").forEach((btn) => {
     activeLayer = btn.dataset.layer;
     layerNoteEl.innerHTML =
       activeLayer === "wasm"
-        ? "Every click invokes the exported <code>acp_dispatch(inPtr, inLen, outPtr, outCap)</code> C-ABI function inside <code>blood_acp.wasm</code> directly in your browser. Zero backend calls."
-        : "Browser mode executes the exact same Blood router inside <code>blood_acp.wasm</code>. Locally on CLI, <code>StdioTransport</code> handles NDJSON lines via <code>blood run</code> using <code>std.sys.Stdio</code>.";
+        ? "Every click invokes <code>acp_dispatch_sandbox(inPtr, inLen, capsMask, outPtr, outCap)</code> inside <code>blood_acp.wasm</code> directly in your browser. Toggle host capability layers below to watch Blood deny or grant <code>fs/*</code> and <code>terminal/*</code> reverse callbacks at runtime."
+        : "Browser mode executes the exact same Blood router inside <code>blood_acp.wasm</code>. Locally in Zed or Neovim (<code>codecompanion.nvim</code>), <code>StdioTransport</code> handles NDJSON lines over OS pipes.";
   });
 });
 

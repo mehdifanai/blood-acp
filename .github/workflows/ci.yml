@@ -49,12 +49,13 @@ jobs:
           blood test
           blood build --release --opt 3 --lto full -o bench/echo_agent_blood examples/echo_agent.blood
           test -x bench/echo_agent_blood
-      - name: Run 57-frame RFC 8259 + ACP v1 conformance gate + v0.3.0 protocol suite
+      - name: Run 57-frame RFC 8259 + ACP v1 conformance gate + v0.3.0 protocol suite + editor stdio smoke
         shell: bash
         run: |
           set -euo pipefail
           node bench/conformance.mjs --peer blood=./bench/echo_agent_blood
           node bench/conformance_v030.mjs --bin ./bench/echo_agent_blood
+          node examples/editors/verify_editor_stdio.mjs --bin ./bench/echo_agent_blood
       - name: Smoke-test native NDJSON stdio echo agent
         shell: bash
         run: |
@@ -130,8 +131,9 @@ jobs:
           }
           console.log(`stdio smoke test passed (${frames.length} frames)`);
           EOF
-      - name: Benchmark WASM module
+      - name: Benchmark and verify WASM module (acp_dispatch + acp_dispatch_sandbox)
         shell: bash
         run: |
           set -euo pipefail
+          node bench/verify_wasm_sandbox.mjs docs/blood_acp.wasm
           node bench/bench_wasm.mjs docs/blood_acp.wasm 2000
