@@ -329,11 +329,15 @@ fn strip_bom_trim(line: str) -> str {
 
 fn parse_envelope_from_cursor(root: std.json.Cursor) -> DecodedEnvelope fails { AcpError } {
     check_jsonrpc_2(root)?
-    let method = try { root.field("method")?.as_str()? } catch {
-        e => fail .BadJson { detail: "missing or invalid method: $e" }
-    }
     let opt_id = try { root.opt_u64("id")? } catch {
         e => fail .BadJson { detail: "invalid id: $e" }
+    }
+    let method_opt = try { root.opt_str("method")? } catch {
+        e => fail .InvalidFrame { detail: "invalid method field: $e" }
+    }
+    let method = match method_opt {
+        .Some(m) => m,
+        .None => fail .InvalidFrame { detail: "missing required method field" },
     }
     match opt_id {
         .Some(v) => DecodedEnvelope { id: v, has_id: true, method },
@@ -808,29 +812,35 @@ pub fn new_session(id: u64, cwd: str) -> NewSessionResult needs { Transport } fa
 }
 
 /// Client helper: send an ACP prompt turn (ContentBlock[] wire format).
-/// Skips interleaved `session/update` notifications until the matching response frame arrives.
+/// Handles both line-by-line and coalesced multi-line `Transport.recv()` chunks,
+/// skipping interleaved `session/update` notifications until the matching response frame arrives.
 pub fn send_prompt(id: u64, session_id: str, text: str) -> PromptResult needs { Transport } fails { AcpError } {
     let frame = encode_prompt_request(id, session_id, text)
     Transport.send(frame)?
     loop {
-        let reply = Transport.recv()?
-        let trimmed = strip_bom_trim(reply)
-        if trimmed.is_empty() {
-            continue
+        let chunk = Transport.recv()?
+        let lines = std.text.split(chunk, "\n")
+        let idx: u64 = 0
+        while idx < lines.len() {
+            let trimmed = strip_bom_trim(lines[idx])
+            idx += 1
+            if trimmed.is_empty() {
+                continue
+            }
+            let buf = std.bytes.of_str(trimmed)
+            let root = std.json.Cursor.new(buf.view_of())
+            let has_method = try { root.opt_str("method")? } catch {
+                e => fail .BadJson { detail: "method: $e" }
+            }
+            if has_method.is_some() {
+                continue
+            }
+            let (resp_id, result) = decode_prompt_response(trimmed)?
+            if resp_id != id {
+                fail .InvalidFrame { detail: "mismatched response id" }
+            }
+            return result
         }
-        let buf = std.bytes.of_str(trimmed)
-        let root = std.json.Cursor.new(buf.view_of())
-        let has_method = try { root.opt_str("method")? } catch {
-            e => fail .BadJson { detail: "method: $e" }
-        }
-        if has_method.is_some() {
-            continue
-        }
-        let (resp_id, result) = decode_prompt_response(trimmed)?
-        if resp_id != id {
-            fail .InvalidFrame { detail: "mismatched response id" }
-        }
-        return result
     }
 }
 
@@ -953,10 +963,18 @@ layer MockSessionTransport: Transport {
     }
 }
 
-layer MockPromptTransport: Transport {
+pub layer MockPromptTransport: Transport {
     fn send(_frame: str) -> () fails { AcpError } { () }
     fn recv() -> str fails { AcpError } {
-        encode_prompt_result(3, "end_turn")
+        let u = encode_session_update(
+            SessionUpdateParams {
+                session_id: "sess_01",
+                kind: .AgentMessageChunk,
+                text: "coalesced chunk",
+            },
+        )
+        let r = encode_prompt_result(3, "end_turn")
+        "${u}${r}"
     }
 }
 

@@ -21,7 +21,7 @@
 </div>
 
 > [!NOTE]
-> **Pre-alpha (`v0.2.0`) on Blood `v0.0.28`.** `blood-acp` implements single-pass `camelCase` JSON-RPC 2.0 NDJSON framing for core ACP v1 (`initialize`, `session/new`, `session/prompt`, streaming `session/update` chunks, and `session/cancel`). See [ACP v1 Coverage &amp; Limits](#acp-v1-coverage--limits) for what is planned next.
+> **Pre-alpha (`v0.2.0`) on Blood `v0.0.28`.** `blood-acp` implements single-pass `camelCase` JSON-RPC 2.0 NDJSON framing for core ACP v1 (`initialize`, `session/new`, `session/prompt`, streaming `session/update` chunks, and `session/cancel`). See [ACP v1 Coverage &amp; Roadmap](#acp-v1-coverage--roadmap) for what is planned next.
 
 ---
 
@@ -76,23 +76,34 @@ provide { MockPromptTransport } {
 ## Benchmarks
 
 <p align="center">
-  <img src="docs/assets/benchmarks.svg" alt="blood-acp head-to-head cold start and live stdio throughput vs official TypeScript and Python ACP SDKs" width="100%" />
+  <img src="docs/assets/benchmarks.svg" alt="4-language ACP v1 benchmark scoreboard comparing blood-acp against Rust 1.89, TypeScript ACP SDK, and Python ACP SDK" width="100%" />
 </p>
 
-Measured on the same Windows x64 machine (Blood `v0.0.28` `--release --opt 3 --lto full`, Node `v24.24.0`, Python `3.15`) running identical ACP v1 echo-agent handlers (`initialize`, `session/new`, `session/prompt`, `session/cancel`):
+Following [blood-benchmarks](https://github.com/anomalyco/blood-benchmarks) conventions (`> 1.00×` = Blood faster, `< 1.00×` = Blood slower, `0 unsafe`, honest gaps disclosed; raw receipt in [bench/results/v0.2.0-i9-13900kf.json](bench/results/v0.2.0-i9-13900kf.json)):
 
-### 1. Real-World Stdio Agent Performance &amp; Footprint
+- **Host:** `13th Gen Intel Core i9-13900KF` (`win32/x64`)
+- **Compilers / Runtimes:** `blood 0.0.28 (#905363dd)` (`--release --opt 3 --lto full`, `0 unsafe`) · `rustc 1.89.0` (`-C opt-level=3 -C lto=fat -C strip=symbols`) · `Node.js v24.24.0` (`@agentclientprotocol/sdk@2.16.1`) · `Python 3.15` (`agent-client-protocol@1.2.0`)
 
-| Implementation | Cold Start to `initialize` (15-run p50) | Live Stdio `session/prompt` (1,000 frames) | Artifact / Package Size | Runtime Required |
-|---|---:|---:|---:|---|
-| **`blood-acp` (Native `.exe`)** | **`6.67 ms`** (**28.4×** vs TS · **158×** vs Py) | **`16,961` frames/s** (`52.2 µs` p50)\* | **`291 KiB`** single file | **None** (`0` deps) |
-| **`blood-acp` (WASM in-process)** | **`0.54 ms`** (`1.16 ms` first load) | **`216,528` frames/s** (`4.0 µs` p50) | **`45.6 KiB` br** (`180.4 KiB` raw) | Any WASM host (`0` imports) |
-| Official TypeScript (`@agentclientprotocol/sdk@2.16.1`) | `189.15 ms` | `6,496` frames/s (`131.6 µs` p50) | `11.3 MiB` `node_modules` | Node.js / Bun |
-| Official Python (`agent-client-protocol@1.2.0`) | `1,051.29 ms` | `1,389` frames/s (`698.6 µs` p50) | `24.7 MiB` `site-packages` | Python + Pydantic |
+### 1. Live Stdio Agent Scoreboard (Blood vs. Rust, TypeScript &amp; Python)
 
-*\*`blood-acp` streams two NDJSON frames per `session/prompt` (`session/update` + `end_turn`) and still beats both official stdio SDKs by `2.61×` (TS) and `12.2×` (Python).*
+| Target (Live OS Stdio Subprocess) | Cold Start (`initialize`, 15-run p50) | Blood Ratio | Live Stdio `session/prompt` (`1,000` frames) | Blood Ratio | Artifact / Deps |
+|---|---:|---:|---:|---:|---:|
+| **`blood-acp` (Native `0.0.28`, `std.json` + effects)** | **`6.75 ms`** | baseline | **`15,096` /s** (`62.4 µs` p50) | baseline | **`291 KiB`** (`0` deps) |
+| **Rust `1.89.0` (`-O3 LTO`, raw stdlib scanner)** | `7.04 ms` | **`1.04×` faster** | `16,941` /s (`54.0 µs` p50) | **`0.89×`** (`-8.4 µs`) | `130 KiB` (`0` deps) |
+| **TypeScript (`@agentclientprotocol/sdk@2.16.1`)** | `191.50 ms` | **`28.4×` faster** | `5,814` /s (`152.7 µs` p50) | **`2.60×` faster** | `11.3 MiB` + Node |
+| **Python (`agent-client-protocol@1.2.0`)** | `1,063.55 ms` | **`157.6×` faster** | `1,329` /s (`737.2 µs` p50) | **`11.4×` faster** | `24.7 MiB` + Python |
 
-### 2. In-Process WASM Dispatch (`node bench/bench_wasm.mjs docs/blood_acp.wasm 10000`)
+*Reproduce the 4-language stdio suite locally: `node bench/compare_sdks.mjs` (peer Rust source in `bench/peers/echo_agent_rust.rs`; raw receipt in `bench/results/v0.2.0-i9-13900kf.json`).*
+
+### 2. Where Blood Wins &amp; Honest Gaps (`< 1.00×`)
+
+- **Wins (`> 1.00×`):** Native cold start ties/edges compiled Rust `-O3 LTO` (`1.04×`, `6.75 ms` vs `7.04 ms`) and outpaces official TypeScript (`28.4×`) and Python (`157.6×`) stdio agents. Over live OS stdio pipes, `blood-acp` (streaming two frames per prompt: `session/update` + `end_turn`) runs **`2.60×` faster than TypeScript** and **`11.4×` faster than Python**.
+- **Where Blood trails (`< 1.00×`):**
+  1. **vs. Hand-rolled zero-dep Rust (`0.89×` on `session/prompt`, `0.85×` on `session/new`):** Our Rust baseline scans raw JSON substrings without building a structured cursor or algebraic-effect handler dispatch, saving `~8.4 µs`/frame over `blood-acp`'s typed `std.json.Cursor` + `std.json.Writer` + `service Transport` layers (official `agent-client-protocol` Rust crate with `tokio` + `serde_json` will be added in Linux CI).
+  2. **In-process V8 vs. JS↔WASM copy boundary:** Pure in-memory Zod v4 inside Node (`259k–2.27M` frames/s) avoids crossing a WASM linear-memory copy boundary, whereas `blood_acp.wasm` pays `TextEncoder` + `blood_alloc` + `TextDecoder` per call (`182k–620k` frames/s — still `3×–23×` faster than Python Pydantic's `7.8k–201k` frames/s).
+  3. **Feature scope:** Official TypeScript and Python SDKs validate the full ACP v1/v2 surface; `blood-acp v0.2.0` covers core ACP v1 methods.
+
+### 3. Reproducible WASM Micro-Benchmark (`node bench/bench_wasm.mjs docs/blood_acp.wasm 10000`)
 
 | ACP v1 Frame | Throughput | p50 Latency | p95 Latency |
 |---|---:|---:|---:|
@@ -101,18 +112,6 @@ Measured on the same Windows x64 machine (Blood `v0.0.28` `--release --opt 3 --l
 | `session/new` | **309,217 frames/s** | `2.7 µs` | `3.2 µs` |
 | `session/prompt` (2 streamed frames) | **216,528 frames/s** | `4.0 µs` | `4.6 µs` |
 | `initialize` handshake | **182,786 frames/s** | `4.4 µs` | `6.5 µs` |
-
-> [!NOTE]
-> **Honest benchmark caveats:**
-> 1. **In-process V8 vs. WASM boundary:** Pure in-memory Zod v4 parsing inside Node (`259k–2.27M` frames/s) avoids crossing a JS ↔ WASM linear-memory copy boundary, whereas `blood_acp.wasm` pays `TextEncoder` + `blood_alloc` + `TextDecoder` on each call (`182k–620k` frames/s — still `3×–23×` faster than Python Pydantic's `7.8k–201k` frames/s).
-> 2. **Protocol scope:** Official TypeScript and Python SDKs implement the full ACP v1/v2 schema surface; `blood-acp v0.2.0` is a lean pre-alpha covering core ACP v1 methods.
-> 3. **Compiled peer (`agentclientprotocol/rust-sdk`):** Rust is Blood's true systems-language peer and is queued for the Linux CI benchmark matrix (`v0.3.0`; local Windows Cargo hit a Schannel TLS store error contacting `crates.io`).
-
-Reproduce locally in one command (or run live in your browser at [blood-acp.pages.dev/#benchmarks](https://blood-acp.pages.dev/#benchmarks)):
-
-```bash
-node bench/bench_wasm.mjs docs/blood_acp.wasm 10000
-```
 
 ---
 
